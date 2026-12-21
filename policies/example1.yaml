@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=policy.schema.json
+version: v1alpha1
+policies:
+  - name: admin
+    description: "Emergency admin access to production"
+    group: "Admin"
+    accounts:
+      - name: "production"
+      - name: "Test1"
+      - name: "Test2"
+    permission_sets:
+      - name: "AdminBreakGlass"
+    approval:
+      self: true
+      groups: []
+      users: []
+      required_count: 1
+    duration:
+      default: 1h
+      max: 4h
+  - name: test
+    description: |
+      Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+      Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+      Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+      Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+    group: "Test"
+    accounts:
+      - id: "123456789012"
+    permission_sets:
+      - name: "AdminBreakGlass"
+    approval:
+      self: true
+      groups: []
+      users: []
+      required_count: 1
+    duration:
+      default: 1h
+      max: 4h

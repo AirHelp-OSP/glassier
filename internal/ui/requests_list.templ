@@ -1,0 +1,123 @@
+package ui
+
+import (
+	"fmt"
+	"glassier/internal/domain"
+	"glassier/internal/ui/components/icon"
+	"net/url"
+	"strconv"
+)
+
+// RequestsListData carries one page of requests + the filter state for the page.
+type RequestsListData struct {
+	Requests      []domain.Request
+	Query         string
+	StatusFilter  string
+	ShowRequester bool
+	Total         int
+	Page          int
+	Pages         int
+}
+
+var filterChipsOrder = []struct {
+	Label string
+	Value string
+}{
+	{"All", ""},
+	{"Pending", "pending"},
+	{"Active", "active"},
+	{"Expired", "expired"},
+	{"Denied", "denied"},
+	{"Revoked", "revoked"},
+}
+
+func filterHref(currentQuery, status string) string {
+	return pageHref(currentQuery, status, 1)
+}
+
+func pageHref(currentQuery, status string, page int) string {
+	v := url.Values{}
+	if currentQuery != "" {
+		v.Set("q", currentQuery)
+	}
+	if status != "" {
+		v.Set("status", status)
+	}
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
+	}
+	if len(v) == 0 {
+		return "?"
+	}
+	return "?" + v.Encode()
+}
+
+templ RequestsListPageWith(layout LayoutData, data RequestsListData) {
+	@Layout(layout) {
+		<div class="fade-in">
+			<div class="page-head">
+				<div>
+					<h1>All requests</h1>
+					<p>Every elevated-access request you've made or that your teams have submitted.</p>
+				</div>
+				<a href="/requests/new" class="gl-btn gl-btn-primary">
+					<span class="icon">
+						@icon.Plus(icon.Props{Size: 14})
+					</span>
+					New request
+				</a>
+			</div>
+
+			<div class="gl-card flush">
+				<div class="filter-bar">
+					<form method="GET" action="" class="search-input" style="flex:1;max-width:360px">
+						<span class="icon">
+							@icon.Search(icon.Props{Size: 14})
+						</span>
+						<input
+							type="search"
+							name="q"
+							value={ data.Query }
+							placeholder="Search by ID, policy, requester…"
+							autocomplete="off"
+						/>
+						if data.StatusFilter != "" {
+							<input type="hidden" name="status" value={ data.StatusFilter }/>
+						}
+					</form>
+					for _, chip := range filterChipsOrder {
+						<a
+							class={ "filter-chip", templ.KV("active", data.StatusFilter == chip.Value) }
+							href={ templ.SafeURL(filterHref(data.Query, chip.Value)) }
+						>{ chip.Label }</a>
+					}
+					<span style="margin-left:auto" class="muted">
+						{ fmt.Sprintf("%d result%s", data.Total, plural(data.Total)) }
+					</span>
+				</div>
+				if len(data.Requests) == 0 {
+					<div style="padding:32px">
+						<div class="empty-state">No requests match the current filter.</div>
+					</div>
+				} else {
+					@requestTable(data.Requests, data.ShowRequester)
+				}
+				if data.Pages > 1 || data.Page > 1 {
+					@requestsPager(data)
+				}
+			</div>
+		</div>
+	}
+}
+
+templ requestsPager(data RequestsListData) {
+	<div class="filter-bar" style="justify-content:flex-end;gap:12px">
+		if data.Page > 1 {
+			<a class="gl-btn gl-btn-secondary gl-btn-sm" href={ templ.SafeURL(pageHref(data.Query, data.StatusFilter, min(data.Page-1, data.Pages))) }>Previous</a>
+		}
+		<span class="muted">{ fmt.Sprintf("Page %d of %d", data.Page, data.Pages) }</span>
+		if data.Page < data.Pages {
+			<a class="gl-btn gl-btn-secondary gl-btn-sm" href={ templ.SafeURL(pageHref(data.Query, data.StatusFilter, data.Page+1)) }>Next</a>
+		}
+	</div>
+}

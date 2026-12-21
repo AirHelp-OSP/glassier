@@ -1,0 +1,28 @@
+{
+  "name": "Go with Claude Code",
+  "image": "mcr.microsoft.com/devcontainers/go:1.25-bookworm",
+  "runArgs": [
+    "--network=host"
+  ],
+  "mounts": [
+    "source=${localEnv:HOME}/.claude,target=/home/vscode/.claude,type=bind,consistency=cached",
+    "source=${localEnv:HOME}/go/pkg/mod,target=/home/vscode/go/pkg/mod,type=bind,consistency=cached",
+    "source=${localEnv:HOME}/.cache/go-build,target=/home/vscode/.cache/go-build,type=bind,consistency=cached"
+  ],
+  "features": {
+    "ghcr.io/devcontainers-extra/features/go-task:1": {},
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {},
+    "ghcr.io/devcontainers/features/node:2": {}
+  },
+  "postCreateCommand": "npm install -g pnpm && pnpm install --save-dev @playwright/test@latest",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "golang.go",
+        "github.copilot",
+        "github.copilot-chat",
+        "anthropic.claude-code"
+      ]
+    }
+  }
+}

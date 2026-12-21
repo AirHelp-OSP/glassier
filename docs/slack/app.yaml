@@ -1,0 +1,49 @@
+_metadata:
+  major_version: 1
+  minor_version: 1
+
+display_information:
+  name: Glassier
+  description: Break glass policy system for temporary elevated IAM access
+  background_color: "#1a1a2e"
+  long_description: |
+    Glassier enables engineers to request temporary elevated IAM access
+    through Slack. Requests go through an approval workflow where
+    designated approvers can approve or deny access directly from Slack
+    messages. Approved sessions are time-bound and automatically revoked
+    when they expire.
+
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: Glassier
+    always_online: true
+  slash_commands:
+    - command: /glassier
+      description: Request temporary elevated IAM access
+      usage_hint: "Opens a form to request temporary elevated access"
+      should_escape: false
+
+oauth_config:
+  scopes:
+    bot:
+      - commands
+      - chat:write
+      - users:read
+      - users:read.email
+      - im:write
+      - im:read
+      - im:history
+
+settings:
+  event_subscriptions:
+    bot_events:
+      - message.im
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

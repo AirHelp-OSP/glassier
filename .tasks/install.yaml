@@ -1,0 +1,67 @@
+version: 3
+
+tasks:
+  default:
+    cmds:
+      - task: templui-cli
+      - task: templ
+      - task: tailwindcss
+
+  mage:
+    cmds:
+      - go install github.com/magefile/mage@latest
+    status:
+      - command -v mage
+
+  devcontainer-cli:
+    cmds:
+      - pnpm add -g @devcontainers/cli
+    status:
+      - command -v devcontainer
+
+  goreleaser:
+    cmds:
+      - brew install --cask goreleaser/tap/goreleaser
+      - brew install goreleaser
+    status:
+      - command -v goreleaser
+
+  playwright-cli:
+    cmds:
+      - pnpm install --save-dev @playwright/test@latest
+    status:
+      - command -v playwright
+
+  templui-cli:
+    cmds:
+      - go install github.com/templui/templui/cmd/templui@v1.7.1
+    status:
+      - command -v templui
+
+  templ:
+    cmds:
+      - go install github.com/a-h/templ/cmd/templ@v0.3.977
+    status:
+      - command -v templ
+
+  tailwindcss:
+    desc: Install Tailwind CSS v4 standalone CLI
+    cmds:
+      - cmd: curl -sLO https://github.com/tailwindlabs/tailwindcss/releases/latest/download/tailwindcss-macos-arm64
+        platforms: [darwin/arm64]
+      - cmd: curl -sLO https://github.com/tailwindlabs/tailwindcss/releases/latest/download/tailwindcss-macos-amd64
+        platforms: [darwin/amd64]
+      - cmd: curl -sLO https://github.com/tailwindlabs/tailwindcss/releases/latest/download/tailwindcss-linux-arm64
+        platforms: [linux/arm64]
+      - cmd: curl -sLO https://github.com/tailwindlabs/tailwindcss/releases/latest/download/tailwindcss-linux-x64
+        platforms: [linux/amd64]
+      - cmd: chmod +x tailwindcss-macos-arm64 && sudo mv tailwindcss-macos-arm64 /usr/local/bin/tailwindcss
+        platforms: [darwin/arm64]
+      - cmd: chmod +x tailwindcss-macos-amd64 && sudo mv tailwindcss-macos-amd64 /usr/local/bin/tailwindcss
+        platforms: [darwin/amd64]
+      - cmd: chmod +x tailwindcss-linux-arm64 && sudo mv tailwindcss-linux-arm64 /usr/local/bin/tailwindcss
+        platforms: [linux/arm64]
+      - cmd: chmod +x tailwindcss-linux-x64 && sudo mv tailwindcss-linux-x64 /usr/local/bin/tailwindcss
+        platforms: [linux/amd64]
+    status:
+      - command -v tailwindcss

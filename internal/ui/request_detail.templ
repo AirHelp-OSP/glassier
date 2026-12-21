@@ -1,0 +1,434 @@
+package ui
+
+import (
+	"fmt"
+	"glassier/internal/domain"
+	"glassier/internal/ui/components/alert"
+	"glassier/internal/ui/components/icon"
+	"strings"
+	"time"
+)
+
+type RequestDetailData struct {
+	Request   domain.Request
+	Sessions  []domain.Session
+	AuditLogs []domain.AuditLog
+	Policies  *domain.PolicyConfig
+	// ExtendOptions are the durations the viewer may extend by; empty when they cannot.
+	ExtendOptions    []time.Duration
+	PendingExtension *domain.Extension
+}
+
+func accountNames(policies *domain.PolicyConfig, ids []string) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = policies.AccountDisplayName(id)
+	}
+	return out
+}
+
+func auditDotClass(action domain.AuditAction) string {
+	switch action {
+	case domain.AuditActionRequestApproved, domain.AuditActionSessionStarted, domain.AuditActionRoleCreated, domain.AuditActionExtensionApproved:
+		return "done"
+	case domain.AuditActionRequestDenied, domain.AuditActionSessionRevoked, domain.AuditActionRoleRevoked, domain.AuditActionExtensionDenied:
+		return "danger"
+	case domain.AuditActionRequestExpired, domain.AuditActionSessionExpired:
+		return "warn"
+	default:
+		return ""
+	}
+}
+
+func auditTitle(action domain.AuditAction) string {
+	switch action {
+	case domain.AuditActionRequestCreated:
+		return "Request created"
+	case domain.AuditActionRequestApproved:
+		return "Request approved"
+	case domain.AuditActionRequestDenied:
+		return "Request denied"
+	case domain.AuditActionRequestExpired:
+		return "Request expired"
+	case domain.AuditActionSessionStarted:
+		return "Session started"
+	case domain.AuditActionSessionExpired:
+		return "Session expired"
+	case domain.AuditActionSessionRevoked:
+		return "Session revoked"
+	case domain.AuditActionRoleCreated:
+		return "Role created"
+	case domain.AuditActionRoleRevoked:
+		return "Role revoked"
+	case domain.AuditActionExtensionRequested:
+		return "Extension requested"
+	case domain.AuditActionExtensionApproved:
+		return "Session extended"
+	case domain.AuditActionExtensionDenied:
+		return "Extension denied"
+	default:
+		return string(action)
+	}
+}
+
+// firstActiveSession returns the first non-revoked session, used for the
+// detail-panel countdown.
+func firstActiveSession(sessions []domain.Session) *domain.Session {
+	for i := range sessions {
+		if sessions[i].RevokedAt == nil && sessions[i].ExpiresAt.After(time.Now()) {
+			return &sessions[i]
+		}
+	}
+	return nil
+}
+
+templ RequestDetailPage(layout LayoutData, data RequestDetailData) {
+	@Layout(layout) {
+		<div class="fade-in">
+			<div class="page-head">
+				<div>
+					<div style="display:flex;align-items:center;gap:12px;margin-bottom:6px">
+						<a href="/requests" class="gl-btn gl-btn-textual gl-btn-sm" style="padding-left:0">
+							<span class="icon">
+								@icon.ArrowLeft(icon.Props{Size: 14})
+							</span>
+							Back to requests
+						</a>
+					</div>
+					<h1 style="display:flex;align-items:center;gap:12px">
+						Request <span class="muted" style="font-family:var(--font-mono-stack);font-size:20px;font-weight:500">{ truncateID(data.Request.ID) }</span>
+						@StatusBadge(data.Request.Status)
+					</h1>
+					<p>{ data.Request.PolicyName } · { data.Request.PermissionSetName }</p>
+				</div>
+			</div>
+
+			<div id="action-result" style="margin-bottom:16px"></div>
+			<div id="approve-progress" style="margin-bottom:16px"></div>
+			<div id="revoke-progress" style="margin-bottom:16px"></div>
+
+			<div class="req-grid">
+				<div>
+					<div class="gl-card" style="margin-bottom:16px">
+						<h3 style="margin:0 0 14px;font:600 14px/1 var(--font-sans-stack)">Timeline</h3>
+						<div class="timeline">
+							@timelineItems(data.AuditLogs)
+						</div>
+					</div>
+
+					<div class="gl-card">
+						<h3 style="margin:0 0 14px;font:600 14px/1 var(--font-sans-stack)">Request details</h3>
+						<div class="pd-section">
+							<span class="label">Policy</span>
+							<span class="value">{ data.Request.PolicyName }</span>
+						</div>
+						<div class="pd-section">
+							<span class="label">Permission set</span>
+							<span class="value">{ data.Request.PermissionSetName }</span>
+						</div>
+						<div class="pd-section">
+							<span class="label">Accounts</span>
+							<span class="value">{ strings.Join(accountNames(data.Policies, data.Request.AccountIDs), ", ") }</span>
+						</div>
+						<div class="pd-section">
+							<span class="label">Requester</span>
+							<span class="value">
+								<span style="display:inline-flex;align-items:center;gap:8px">
+									@AvatarFromEmail(data.Request.RequesterEmail, 22)
+									<span>{ data.Request.RequesterSlack }</span>
+								</span>
+							</span>
+						</div>
+						<div class="pd-section">
+							<span class="label">Duration</span>
+							<span class="value">{ humanDuration(data.Request.RequestedDuration) }</span>
+						</div>
+						<div class="pd-section">
+							<span class="label">Reason</span>
+							<span class="value">{ data.Request.Reason }</span>
+						</div>
+						<div class="pd-section">
+							<span class="label">Created</span>
+							<span class="value">
+								{ data.Request.CreatedAt.Format("2006-01-02 15:04 MST") }
+								<span class="muted" style="margin-left:8px">({ timeAgo(data.Request.CreatedAt) })</span>
+							</span>
+						</div>
+					</div>
+				</div>
+
+				<aside class="policy-detail">
+					if active := firstActiveSession(data.Sessions); active != nil {
+						<div
+							class="session-row"
+							data-expires-at={ fmt.Sprintf("%d", active.ExpiresAt.UnixMilli()) }
+							data-started-at={ fmt.Sprintf("%d", active.StartsAt.UnixMilli()) }
+							style="margin-bottom:18px;padding:14px 16px"
+						>
+							<div class="s-left">
+								<div class="s-policy">Session active</div>
+								<div class="s-meta">
+									<span><b>{ data.Policies.AccountDisplayName(active.AccountID) }</b></span>
+									<span>{ data.Request.PermissionSetName }</span>
+								</div>
+							</div>
+							<div class="s-right">
+								<div class="countdown">
+									<span class="time">{ formatRemaining(active.ExpiresAt) }</span>
+									<span class="label">Remaining</span>
+								</div>
+							</div>
+							<div class="session-progress" style="width:100%"></div>
+						</div>
+					}
+
+					<h2>Actions</h2>
+					<div class="pd-tags">
+						@StatusBadge(data.Request.Status)
+					</div>
+
+					if data.Request.Status == domain.RequestStatusPending {
+						<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
+							<button
+								type="button"
+								id="approve-btn"
+								class="gl-btn gl-btn-primary gl-btn-block"
+								onclick={ approveRequestJS(data.Request.ID) }
+							>Approve</button>
+							<button
+								type="button"
+								class="gl-btn gl-btn-danger-soft gl-btn-block"
+								hx-post={ "/requests/" + data.Request.ID + "/deny" }
+								hx-target="#action-result"
+								hx-swap="innerHTML"
+								hx-disabled-elt="this"
+							>Deny</button>
+						</div>
+					}
+
+					if ext := data.PendingExtension; ext != nil {
+						<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
+							<span class="muted" style="font-size:13px">{ fmt.Sprintf("Extension by %s waiting for approval", humanDuration(ext.Duration)) }</span>
+							<button
+								type="button"
+								class="gl-btn gl-btn-primary gl-btn-block"
+								hx-post={ "/extensions/" + ext.ID + "/approve" }
+								hx-target="#action-result"
+								hx-swap="innerHTML"
+								hx-disabled-elt="this"
+							>Approve extension</button>
+							<button
+								type="button"
+								class="gl-btn gl-btn-danger-soft gl-btn-block"
+								hx-post={ "/extensions/" + ext.ID + "/deny" }
+								hx-target="#action-result"
+								hx-swap="innerHTML"
+								hx-disabled-elt="this"
+							>Deny extension</button>
+						</div>
+					} else if len(data.ExtendOptions) > 0 {
+						<form
+							id="extend"
+							style="display:flex;gap:8px;margin-top:12px"
+							hx-post={ "/requests/" + data.Request.ID + "/extend" }
+							hx-target="#action-result"
+							hx-swap="innerHTML"
+							hx-disabled-elt="find button"
+						>
+							<select name="duration" class="gl-select" style="flex:1" aria-label="Extend by">
+								for _, d := range data.ExtendOptions {
+									<option value={ d.String() }>{ "+" + humanDuration(d) }</option>
+								}
+							</select>
+							<button type="submit" class="gl-btn gl-btn-secondary">Extend</button>
+						</form>
+					}
+
+					if data.Request.Status == domain.RequestStatusActive && len(data.Sessions) > 0 {
+						<div style="margin-top:12px">
+							<button
+								type="button"
+								id="revoke-all-btn"
+								class="gl-btn gl-btn-danger gl-btn-block"
+								onclick={ revokeAllSessionsJS(data.Request.ID) }
+							>Revoke all sessions</button>
+						</div>
+					}
+
+					if data.Request.Status == domain.RequestStatusActive {
+						<div class="pd-section" style="margin-top:18px">
+							<span class="label">AWS CLI</span>
+							<span class="value">
+								Login command:
+								<code>{ awsProfile(data.Request) }</code>
+							</span>
+						</div>
+					}
+
+					<div class="pd-section">
+						<span class="label">Sessions</span>
+						<span class="value">
+							if len(data.Sessions) == 0 {
+								<span class="muted">No sessions started yet.</span>
+							} else {
+								for _, s := range data.Sessions {
+									<div class="meta-row">
+										<span class="k">{ data.Policies.AccountDisplayName(s.AccountID) }</span>
+										<span class="v">
+											if s.RevokedAt != nil {
+												<span class="gl-badge gl-badge-revoked"><span class="dot"></span>revoked</span>
+											} else if s.ExpiresAt.Before(time.Now()) {
+												<span class="gl-badge gl-badge-expired"><span class="dot"></span>expired</span>
+											} else {
+												<span class="gl-badge gl-badge-active"><span class="dot"></span>active</span>
+											}
+										</span>
+									</div>
+								}
+							}
+						</span>
+					</div>
+				</aside>
+			</div>
+		</div>
+
+		<script>
+			function approveRequest(requestId) {
+				var btn = document.getElementById('approve-btn');
+				btn.disabled = true;
+				btn.classList.add('opacity-50','pointer-events-none');
+				btn.textContent = 'Approving…';
+				var progressDiv = document.getElementById('approve-progress');
+				var resultDiv = document.getElementById('action-result');
+				var source = new EventSource('/requests/' + requestId + '/approve/stream');
+				source.addEventListener('progress', function(e) { progressDiv.innerHTML = e.data; });
+				source.addEventListener('complete', function(e) {
+					source.close();
+					progressDiv.innerHTML = '';
+					resultDiv.innerHTML = e.data;
+					setTimeout(function() { window.location.reload(); }, 1500);
+				});
+				source.addEventListener('error', function() {
+					source.close();
+					btn.disabled = false;
+					btn.classList.remove('opacity-50','pointer-events-none');
+					btn.textContent = 'Approve';
+					progressDiv.innerHTML = '<div class="banner"><span class="b-text">Connection lost. The operation may still be running on the server.</span></div>';
+				});
+			}
+			function revokeAllSessions(requestId) {
+				var btn = document.getElementById('revoke-all-btn');
+				btn.disabled = true;
+				btn.textContent = 'Revoking…';
+				var progressDiv = document.getElementById('revoke-progress');
+				var resultDiv = document.getElementById('action-result');
+				var source = new EventSource('/requests/' + requestId + '/revoke-sessions/stream');
+				source.addEventListener('progress', function(e) { progressDiv.innerHTML = e.data; });
+				source.addEventListener('complete', function(e) {
+					source.close();
+					progressDiv.innerHTML = '';
+					resultDiv.innerHTML = e.data;
+					setTimeout(function() { window.location.reload(); }, 1500);
+				});
+				source.addEventListener('error', function() {
+					source.close();
+					btn.disabled = false;
+					btn.textContent = 'Revoke all sessions';
+					progressDiv.innerHTML = '<div class="banner"><span class="b-text">Connection lost. The operation may still be running on the server.</span></div>';
+				});
+			}
+		</script>
+	}
+}
+
+script approveRequestJS(id string) {
+	approveRequest(id);
+}
+
+script revokeAllSessionsJS(id string) {
+	revokeAllSessions(id);
+}
+
+func awsProfile(r domain.Request) string {
+	policy := strings.ReplaceAll(strings.ToLower(r.PolicyName), " ", "-")
+	return "aws sso login --profile " + policy
+}
+
+templ timelineItems(logs []domain.AuditLog) {
+	if len(logs) == 0 {
+		<div class="muted" style="padding:8px 0;font-size:13px">No timeline events yet.</div>
+	} else {
+		for _, log := range logs {
+			<div class="timeline-item">
+				<div class={ "dot", auditDotClass(log.Action) }>
+					@timelineDotIcon(log.Action)
+				</div>
+				<div class="ti-body">
+					<div class="ti-title">
+						<span>{ auditTitle(log.Action) }</span>
+						<span class="at">{ log.CreatedAt.Format("Jan 2 · 15:04") }</span>
+					</div>
+					<p>
+						if log.Details != "" {
+							{ log.Details }
+						}
+						if log.Actor != "" {
+							<span class="muted"> · by { log.Actor }</span>
+						}
+					</p>
+				</div>
+			</div>
+		}
+	}
+}
+
+templ timelineDotIcon(action domain.AuditAction) {
+	switch action {
+		case domain.AuditActionRequestApproved, domain.AuditActionSessionStarted, domain.AuditActionRoleCreated:
+			@icon.CircleCheck(icon.Props{Size: 12})
+		case domain.AuditActionRequestDenied, domain.AuditActionSessionRevoked, domain.AuditActionRoleRevoked:
+			@icon.CircleX(icon.Props{Size: 12})
+		case domain.AuditActionRequestExpired, domain.AuditActionSessionExpired:
+			@icon.Clock(icon.Props{Size: 12})
+		default:
+			@icon.Info(icon.Props{Size: 12})
+	}
+}
+
+templ ActionSuccess(message string) {
+	<div class="banner" style="background:var(--color-green-50);border-color:var(--color-green-200);color:var(--color-green-800)">
+		<span class="icon">
+			@icon.CircleCheck(icon.Props{Size: 18})
+		</span>
+		<div class="b-text">{ message }<small>Refreshing…</small></div>
+	</div>
+	<script>setTimeout(function() { window.location.reload(); }, 1500);</script>
+}
+
+templ SessionProgressPartial(current, total int, accountLabel, action string) {
+	<div class="gl-card">
+		<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px">
+			<span class="muted">{ fmt.Sprintf("%s account %s", action, accountLabel) }</span>
+			<span style="font-weight:600">{ fmt.Sprintf("%d/%d", current, total) }</span>
+		</div>
+		<div style="height:6px;background:var(--shell-bg);border-radius:99px;overflow:hidden">
+			<div
+				style={ fmt.Sprintf("width:%d%%;height:100%%;background:var(--accent);transition:width 300ms", current*100/total) }
+			></div>
+		</div>
+		<p class="muted" style="font-size:12px;margin:8px 0 0">
+			{ fmt.Sprintf("Processing %d of %d account(s). Do not refresh the page.", current, total) }
+		</p>
+	</div>
+}
+
+templ ActionError(message string) {
+	@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
+		@alert.Title() {
+			Error
+		}
+		@alert.Description(alert.DescriptionProps{Class: "break-all"}) {
+			{ message }
+		}
+	}
+}

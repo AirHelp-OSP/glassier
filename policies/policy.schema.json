@@ -1,0 +1,139 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "policies": {
+      "description": "List of break glass policies",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "description": "AWS accounts this policy applies to",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "AWS account ID",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "AWS account name from Organizations",
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            },
+            "minItems": 1
+          },
+          "approval": {
+            "description": "Approval configuration for the policy",
+            "type": "object",
+            "properties": {
+              "groups": {
+                "description": "Groups whose members can approve requests",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "required_count": {
+                "description": "Number of approvals required",
+                "type": "integer",
+                "minimum": 0
+              },
+              "self": {
+                "description": "Whether users can approve their own requests",
+                "type": "boolean"
+              },
+              "users": {
+                "description": "Individual users (by email) who can approve requests",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "self",
+              "groups",
+              "users",
+              "required_count"
+            ],
+            "additionalProperties": false
+          },
+          "description": {
+            "description": "Human-readable description of the policy",
+            "type": "string"
+          },
+          "duration": {
+            "description": "Duration limits for elevated access",
+            "type": "object",
+            "properties": {
+              "default": {
+                "description": "Default access duration (e.g. 1h or 30m)",
+                "type": "string",
+                "pattern": "^\\d+[hms](\\d+[hms])*$"
+              },
+              "max": {
+                "description": "Maximum access duration (e.g. 4h or 2h30m)",
+                "type": "string",
+                "pattern": "^\\d+[hms](\\d+[hms])*$"
+              }
+            },
+            "required": [
+              "default",
+              "max"
+            ],
+            "additionalProperties": false
+          },
+          "group": {
+            "description": "Group this policy belongs to",
+            "type": "string"
+          },
+          "name": {
+            "description": "Unique identifier for the policy",
+            "type": "string"
+          },
+          "permission_sets": {
+            "description": "IAM Identity Center permission sets to grant",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "description": "Name of the IAM Identity Center permission set",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "group",
+          "accounts",
+          "permission_sets",
+          "approval",
+          "duration"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "policies"
+  ],
+  "additionalProperties": false
+}

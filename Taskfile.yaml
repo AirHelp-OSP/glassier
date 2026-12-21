@@ -1,0 +1,152 @@
+version: 3
+
+includes:
+  install:
+    taskfile: .tasks/install.yaml
+
+tasks:
+  devcontainer:build:
+    cmds:
+      - devcontainer up
+
+  devcontainer:shell:
+    cmds:
+      - devcontainer exec -- bash
+
+  tailwind:build:
+    desc: Compile Tailwind CSS using Docker (no local install required)
+    cmds:
+      - >
+        docker run --rm
+        -v {{.ROOT_DIR}}:/app
+        -w /app
+        node:22-slim
+        sh -c "npm install --no-save tailwindcss @tailwindcss/cli && npx @tailwindcss/cli -i ./assets/css/input.css -o ./assets/css/output.css"
+
+  generate:templ:
+    desc: Generate Go code from templ files
+    cmds:
+      - templ generate
+
+  generate:css:
+    desc: Compile Tailwind CSS
+    cmds:
+      - tailwindcss -i ./assets/css/input.css -o ./assets/css/output.css
+
+  generate:
+    desc: Run all code generation (templ + CSS + JS)
+    cmds:
+      - task: generate:templ
+      - task: generate:css
+
+  build:
+    desc: Generate and build the binary
+    generates:
+      - ./bin/glassier
+    sources:
+      - "**/*.go"
+    cmds:
+      - task: generate
+      - go build -o ./bin/glassier ./cmd/glassier
+
+  watch:templ:
+    desc: Watch templ files and regenerate on change
+    cmds:
+      - templ generate --watch --proxy="http://localhost:8000" --cmd="go run ./cmd/glassier serve" --open-browser=false
+    env:
+      DATABASE_URL: "file:./tmp/glassier.db"
+      PORT: "8000"
+      BASE_URL: "http://localhost:8000"
+      POLICIES_PATH: "./policies"
+      OIDC_ISSUER: "http://dex.traefik.me/dex"
+      OIDC_CLIENT_ID: "glassier"
+      OIDC_CLIENT_SECRET: "glassier-secret"
+      OIDC_REDIRECT_URL: "http://localhost:8000/auth/callback"
+      OIDC_EXTERNAL_ISSUER: "http://dex.traefik.me/dex"
+
+  watch:css:
+    desc: Watch Tailwind CSS changes
+    cmds:
+      - tailwindcss -i ./assets/css/input.css -o ./assets/css/output.css --watch
+
+  dev:
+    desc: Start development server with hot reload
+    deps:
+      - watch:css
+      - watch:templ
+
+  run:dev:
+    deps:
+    - build
+    env:
+      DATABASE_URL: "file:./tmp/glassier.db"
+      PORT: "8000"
+      BASE_URL: "http://localhost:8000"
+      POLICIES_PATH: "./policies"
+      OIDC_ISSUER: "http://dex.traefik.me/dex"
+      OIDC_CLIENT_ID: "glassier"
+      OIDC_CLIENT_SECRET: "glassier-secret"
+      OIDC_REDIRECT_URL: "http://localhost:8000/auth/callback"
+      OIDC_EXTERNAL_ISSUER: "http://dex.traefik.me/dex"
+    cmds:
+      - ./bin/glassier serve
+
+  run:
+    dotenv:
+      - .env
+    env:
+      DATABASE_URL: "file:./tmp/glassier.db"
+      PORT: "8000"
+      BASE_URL: "http://localhost:8000"
+      POLICIES_PATH: "./policies"
+      OIDC_ISSUER: "http://dex.traefik.me/dex"
+      OIDC_CLIENT_ID: "glassier"
+      OIDC_CLIENT_SECRET: "glassier-secret"
+      OIDC_REDIRECT_URL: "http://localhost:8000/auth/callback"
+      OIDC_EXTERNAL_ISSUER: "http://dex.traefik.me/dex"
+      AWS_IDENTITY_STORE_ID: d-1234567890
+      AWS_SSO_INSTANCE_ARN: arn:aws:sso:::instance/ssoins-xxxxxxxxxxxxxxxx
+      AWS_REGION: eu-central-1
+      ENVIRONMENT: dev
+    deps:
+      - build
+    cmds:
+      - ./bin/glassier serve
+
+  lookup:user:
+    env:
+      AWS_IDENTITY_STORE_ID: d-1234567890
+      AWS_REGION: eu-central-1
+    cmds:
+      - mage lookup:user user@example.com
+
+  release:
+    desc: |
+      Run GoReleaser manually
+    env:
+      GITHUB_REPOSITORY_OWNER: AirHelp-OSP
+      GITHUB_TOKEN:
+        sh: gh auth token
+    cmds:
+      - goreleaser release --clean
+
+  ghcr:login:
+    desc: |
+      Login to GitHub Container Registry via OAuth token from gh CLI
+      Requires `writes:packages` scope on the token. 
+      It can be added via `gh auth refresh -s writes:packages` command.
+    env:
+      GITHUB_TOKEN:
+        sh: gh auth token
+    cmds:
+      - echo $GITHUB_TOKEN | docker login ghcr.io -u AirHelp-OSP --password-stdin
+
+  pull:image:
+    desc: Pull the latest image from GitHub Container Registry
+    cmds:
+      - docker pull ghcr.io/airhelp-osp/glassier:latest
+
+  image:build:
+    desc: Build the Docker image locally
+    cmds:
+      - docker build -t glassier:latest .

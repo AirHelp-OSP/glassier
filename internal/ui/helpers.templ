@@ -1,0 +1,161 @@
+package ui
+
+import (
+	"fmt"
+	"hash/fnv"
+	"strings"
+	"time"
+
+	"glassier/internal/domain"
+)
+
+func truncateID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
+// humanDuration renders a duration close to the way the design does:
+// "1h 30m", "45m", "2h", "12h". Sub-minute durations show as "<1m".
+func humanDuration(d time.Duration) string {
+	if d <= 0 {
+		return "—"
+	}
+	if d < time.Minute {
+		return "<1m"
+	}
+	hours := int(d.Hours())
+	mins := int(d.Minutes()) - hours*60
+	switch {
+	case hours > 0 && mins > 0:
+		return fmt.Sprintf("%dh %dm", hours, mins)
+	case hours > 0:
+		return fmt.Sprintf("%dh", hours)
+	default:
+		return fmt.Sprintf("%dm", mins)
+	}
+}
+
+// timeAgo returns a short relative string ("3 min ago", "2h ago", "yesterday").
+func timeAgo(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	diff := time.Since(t)
+	if diff < 0 {
+		diff = -diff
+	}
+	switch {
+	case diff < time.Minute:
+		return "just now"
+	case diff < time.Hour:
+		return fmt.Sprintf("%d min ago", int(diff.Minutes()))
+	case diff < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(diff.Hours()))
+	case diff < 48*time.Hour:
+		return "yesterday"
+	case diff < 7*24*time.Hour:
+		return fmt.Sprintf("%dd ago", int(diff.Hours()/24))
+	default:
+		return t.Format("Jan 2")
+	}
+}
+
+// initialsFromEmail derives uppercase initials from an email/name.
+// "jane.doe@example.com" → "JD"; "admin@example.com" → "AD".
+func initialsFromEmail(input string) string {
+	if input == "" {
+		return "·"
+	}
+	local := input
+	if at := strings.Index(input, "@"); at >= 0 {
+		local = input[:at]
+	}
+	local = strings.TrimSpace(local)
+	if local == "" {
+		return "·"
+	}
+	parts := strings.FieldsFunc(local, func(r rune) bool {
+		return r == '.' || r == '_' || r == '-' || r == ' '
+	})
+	switch {
+	case len(parts) >= 2:
+		return strings.ToUpper(string([]rune(parts[0])[0]) + string([]rune(parts[1])[0]))
+	case len(parts) == 1 && len([]rune(parts[0])) >= 2:
+		r := []rune(parts[0])
+		return strings.ToUpper(string(r[0]) + string(r[1]))
+	default:
+		return strings.ToUpper(local[:1])
+	}
+}
+
+// colorFromString hashes the input to a deterministic HSL color string.
+func colorFromString(s string) string {
+	if s == "" {
+		return "hsl(216, 22%, 50%)"
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(s))
+	hue := int(h.Sum32() % 360)
+	return fmt.Sprintf("hsl(%d, 60%%, 50%%)", hue)
+}
+
+// statusClass returns the soft-style CSS class suffix for a request status.
+func statusClass(status domain.RequestStatus) string {
+	switch status {
+	case domain.RequestStatusPending:
+		return "pending"
+	case domain.RequestStatusActive:
+		return "active"
+	case domain.RequestStatusDenied:
+		return "denied"
+	case domain.RequestStatusRevoked:
+		return "revoked"
+	case domain.RequestStatusExpired:
+		return "expired"
+	default:
+		return "expired"
+	}
+}
+
+templ StatusBadge(status domain.RequestStatus) {
+	<span class={ "gl-badge", "gl-badge-" + statusClass(status) }>
+		<span class="dot"></span>
+		{ string(status) }
+	</span>
+}
+
+// Avatar renders a circular avatar with initials and a deterministic background.
+templ Avatar(initials string, size int, bgColor string) {
+	<span
+		class="avatar"
+		style={ fmt.Sprintf("width:%dpx;height:%dpx;background:%s;font-size:%dpx", size, size, bgColor, size/2-2) }
+	>{ initials }</span>
+}
+
+// AvatarFromEmail is the common case: derive both initials and color from an email.
+templ AvatarFromEmail(email string, size int) {
+	@Avatar(initialsFromEmail(email), size, colorFromString(email))
+}
+
+// RiskTag renders a coloured pill for a risk level.
+templ RiskTag(level string) {
+	if level != "" {
+		<span class={ "gl-risk", "gl-risk-" + strings.ToLower(level) }>{ strings.ToUpper(level) }</span>
+	}
+}
+
+// Tag — small mono pill used for policy codenames.
+templ Tag(text string) {
+	if text != "" {
+		<span class="gl-tag">{ text }</span>
+	}
+}
+
+// AccentTag — accent-coloured variant.
+templ AccentTag(text string) {
+	if text != "" {
+		<span class="gl-tag gl-tag-accent">{ text }</span>
+	}
+}

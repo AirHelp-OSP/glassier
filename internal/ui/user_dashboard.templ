@@ -1,0 +1,477 @@
+package ui
+
+import (
+	"fmt"
+	"glassier/internal/domain"
+	"glassier/internal/ui/components/icon"
+	"net/url"
+	"strings"
+	"time"
+)
+
+type UserDashboardStats struct {
+	MyPending          int
+	MyActiveSessions   int
+	TeamPending        int
+	TeamActiveSessions int
+}
+
+// ActiveSessionView bundles a session with the originating request and policy
+// so the dashboard can render a session row without extra lookups.
+// UserSparks holds one daily series per dashboard stat card, oldest first.
+type UserSparks struct {
+	MyPending          []int
+	MyActiveSessions   []int
+	TeamPending        []int
+	TeamActiveSessions []int
+}
+
+type ActiveSessionView struct {
+	Session   domain.Session
+	Request   domain.Request
+	Policy    *domain.Policy
+	AccountID string
+}
+
+// UserDashboardData is the bundle the user dashboard renders. Built by the
+// handler.
+type UserDashboardData struct {
+	Stats          UserDashboardStats
+	Chart          ChartData
+	MyRequests     []domain.Request
+	TeamRequests   []domain.Request
+	Groups         []string
+	ActiveSessions []ActiveSessionView
+	QuickPolicies  []domain.Policy
+	Sparks         UserSparks
+	UserEmail      string
+}
+
+func policyCodename(name string) string {
+	// codename = lowercased, trimmed, with spaces → hyphens
+	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(name)), " ", "-")
+}
+
+func approvalSummary(p domain.Policy) string {
+	if p.Approval.Self {
+		return "self-approve"
+	}
+	count := p.Approval.RequiredCount
+	if count <= 0 {
+		count = 1
+	}
+	if count == 1 {
+		return "1 approver"
+	}
+	return fmt.Sprintf("%d approvers", count)
+}
+
+templ sparkline(id string, values []int) {
+	if len(values) >= 2 {
+		<div class="spark" aria-hidden="true">
+			<svg viewBox="0 0 100 36" preserveAspectRatio="none">
+				<defs>
+					<linearGradient id={ id } x1="0" y1="0" x2="0" y2="1">
+						<stop offset="0%" stop-color="var(--accent)" stop-opacity="0.35"></stop>
+						<stop offset="100%" stop-color="var(--accent)" stop-opacity="0"></stop>
+					</linearGradient>
+				</defs>
+				<path d={ sparkAreaPath(values) } fill={ "url(#" + id + ")" } stroke="none"></path>
+				<path
+					d={ sparkLinePath(values) }
+					fill="none"
+					stroke="var(--accent)"
+					stroke-width="1.5"
+					stroke-linejoin="round"
+					stroke-linecap="round"
+					vector-effect="non-scaling-stroke"
+				></path>
+			</svg>
+		</div>
+	}
+}
+
+templ kpi(label string, value int, iconNode templ.Component, spark []int) {
+	<div class="kpi">
+		<div class="kpi-label">
+			<span class="icon">
+				@iconNode
+			</span>
+			{ label }
+		</div>
+		<div class="kpi-value">{ fmt.Sprintf("%d", value) }</div>
+		<div class="kpi-trend"></div>
+		@sparkline(sparkGradientID(label), spark)
+	</div>
+}
+
+templ kpiWithTrend(label string, value int, iconNode templ.Component, trendDir, trendText string, spark []int) {
+	<div class="kpi">
+		<div class="kpi-label">
+			<span class="icon">
+				@iconNode
+			</span>
+			{ label }
+		</div>
+		<div class="kpi-value">{ fmt.Sprintf("%d", value) }</div>
+		if trendText != "" {
+			<div class={ "kpi-trend", trendDir }>
+				if trendDir == "up" {
+					@icon.ArrowUp(icon.Props{Size: 12})
+				} else if trendDir == "down" {
+					@icon.ArrowDown(icon.Props{Size: 12})
+				}
+				{ trendText }
+			</div>
+		} else {
+			<div class="kpi-trend"></div>
+		}
+		@sparkline(sparkGradientID(label), spark)
+	</div>
+}
+
+templ UserDashboardStatsPartial(stats UserDashboardStats) {
+	@UserDashboardStatsPartialWithSpark(stats, UserSparks{}, 0)
+}
+
+templ UserDashboardStatsPartialWithSpark(stats UserDashboardStats, sparks UserSparks, teamPending int) {
+	<div class="kpi-grid">
+		@kpi("My pending", stats.MyPending, icon.Clock(icon.Props{Size: 14}), sparks.MyPending)
+		@kpi("My active sessions", stats.MyActiveSessions, icon.Zap(icon.Props{Size: 14}), sparks.MyActiveSessions)
+		if teamPending > 0 {
+			@kpiWithTrend("Team pending", stats.TeamPending, icon.Users(icon.Props{Size: 14}), "up", "needs review", sparks.TeamPending)
+		} else {
+			@kpi("Team pending", stats.TeamPending, icon.Users(icon.Props{Size: 14}), sparks.TeamPending)
+		}
+		@kpi("Team active", stats.TeamActiveSessions, icon.Activity(icon.Props{Size: 14}), sparks.TeamActiveSessions)
+	</div>
+}
+
+// sessionRow renders an active session row with live countdown.
+templ sessionRow(view ActiveSessionView) {
+	<div
+		class="session-row"
+		data-expires-at={ fmt.Sprintf("%d", view.Session.ExpiresAt.UnixMilli()) }
+		data-started-at={ fmt.Sprintf("%d", view.Session.StartsAt.UnixMilli()) }
+	>
+		<div class="s-left">
+			<div class="s-policy">
+				if view.Policy != nil {
+					{ view.Policy.Name }
+					@Tag(view.Policy.Group)
+				} else {
+					{ view.Request.PolicyName }
+				}
+			</div>
+			<div class="s-meta">
+				<span><b>{ view.AccountID }</b></span>
+				<span>{ view.Request.PermissionSetName }</span>
+				<span>started { timeAgo(view.Session.StartsAt) }</span>
+			</div>
+		</div>
+		<div class="s-right">
+			<div class="countdown">
+				<span class="time">{ formatRemaining(view.Session.ExpiresAt) }</span>
+				<span class="label">Remaining</span>
+			</div>
+			<a class="gl-btn gl-btn-secondary gl-btn-sm" href={ templ.SafeURL("/requests/" + view.Request.ID + "#extend") }>Extend</a>
+			<form
+				method="POST"
+				action={ templ.SafeURL("/sessions/" + view.Session.ID + "/revoke") }
+				hx-post={ "/sessions/" + view.Session.ID + "/revoke" }
+				hx-target="#action-result"
+				hx-swap="innerHTML"
+			>
+				<button type="submit" class="gl-btn gl-btn-danger-soft gl-btn-sm">Revoke</button>
+			</form>
+		</div>
+		<div class="session-progress" style="width:100%"></div>
+	</div>
+}
+
+func formatRemaining(expires time.Time) string {
+	d := time.Until(expires)
+	if d <= 0 {
+		return "00:00:00"
+	}
+	h := int(d.Hours())
+	m := int(d.Minutes()) - h*60
+	s := int(d.Seconds()) - h*3600 - m*60
+	return fmt.Sprintf("%02d:%02d:%02d", h, m, s)
+}
+
+templ pendingTeamBanner(count int) {
+	if count > 0 {
+		<div class="banner">
+			<span class="icon">
+				@icon.TriangleAlert(icon.Props{Size: 18})
+			</span>
+			<div class="b-text">
+				{ fmt.Sprintf("%d team request%s awaiting your review", count, plural(count)) }
+				<small>Approve carefully — break-glass policies require reviewer attention.</small>
+			</div>
+			<a href="/requests" class="gl-btn gl-btn-secondary gl-btn-sm">Review queue</a>
+		</div>
+	}
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+templ quickRequestCard(policies []domain.Policy) {
+	<div class="gl-card flush">
+		<div class="card-head">
+			<div>
+				<h3>Quick request</h3>
+				<span class="h-sub">Most-used policies</span>
+			</div>
+		</div>
+		<div style="padding:18px; display:flex; flex-direction:column; gap:10px;">
+			if len(policies) == 0 {
+				<div class="empty-state">No policies available yet.</div>
+			} else {
+				for _, p := range policies {
+					<a href={ templ.SafeURL("/requests/new?policy=" + url.QueryEscape(p.Name)) } class="policy-pick">
+						<div class="pp-head">
+							<span class="pp-title">{ p.Name }</span>
+							@Tag(p.Group)
+						</div>
+						if p.Description != "" {
+							<span class="pp-desc">{ truncDesc(p.Description, 110) }</span>
+						}
+						<div class="pp-meta">
+							<span class="item">
+								@icon.Clock(icon.Props{Size: 12})
+								default { humanDuration(p.Duration.Default) }
+							</span>
+							<span class="item">
+								@icon.Users(icon.Props{Size: 12})
+								{ approvalSummary(p) }
+							</span>
+						</div>
+					</a>
+				}
+			}
+		</div>
+	</div>
+}
+
+func truncDesc(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if idx := strings.IndexAny(s, "\n\r"); idx > 0 {
+		s = s[:idx]
+	}
+	// Truncate by rune count so multi-byte UTF-8 characters are never split.
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// recentRequestsCard — used on the user + admin dashboards.
+templ recentRequestsCard(title string, count int, viewAll string, requests []domain.Request, showRequester bool) {
+	<div class="gl-card flush">
+		<div class="card-head">
+			<div>
+				<h3>{ title }</h3>
+				<span class="h-sub">{ fmt.Sprintf("%d total", count) }</span>
+			</div>
+			if viewAll != "" {
+				<a class="gl-btn gl-btn-textual gl-btn-sm" href={ templ.SafeURL(viewAll) }>
+					View all
+					<span class="icon">
+						@icon.ArrowRight(icon.Props{Size: 12})
+					</span>
+				</a>
+			}
+		</div>
+		if len(requests) == 0 {
+			<div style="padding:24px">
+				<div class="empty-state">No requests yet.</div>
+			</div>
+		} else {
+			@requestTable(requests, showRequester)
+		}
+	</div>
+}
+
+// requestTable renders a styled .tbl of requests.
+templ requestTable(requests []domain.Request, showRequester bool) {
+	<div style="overflow-x:auto">
+		<table class="tbl">
+			<thead>
+				<tr>
+					<th>ID</th>
+					<th>Policy</th>
+					if showRequester {
+						<th>Requester</th>
+					}
+					<th>Status</th>
+					<th>Duration</th>
+					<th>Created</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range requests {
+					<tr onclick={ rowGoto(r.ID) }>
+						<td class="id">{ truncateID(r.ID) }</td>
+						<td>
+							<div style="display:flex;align-items:center;gap:8px">
+								<span>{ r.PolicyName }</span>
+							</div>
+						</td>
+						if showRequester {
+							<td>
+								<div style="display:flex;align-items:center;gap:8px">
+									@AvatarFromEmail(r.RequesterEmail, 22)
+									<span>{ r.RequesterSlack }</span>
+								</div>
+							</td>
+						}
+						<td>
+							@StatusBadge(r.Status)
+						</td>
+						<td class="muted">{ humanDuration(r.RequestedDuration) }</td>
+						<td class="muted">
+							{ r.CreatedAt.Format("Jan 2") } · { timeAgo(r.CreatedAt) }
+						</td>
+						<td>
+							<div class="row-actions">
+								<a class="icon-btn" href={ templ.SafeURL("/requests/" + r.ID) } title="View" onclick="event.stopPropagation()">
+									@icon.ArrowRight(icon.Props{Size: 14})
+								</a>
+							</div>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+script rowGoto(id string) {
+	window.location.href = '/requests/' + id;
+}
+
+// chartCard wraps the activity chart with the design's .card.flush + .chart-range.
+templ chartCard(chartData ChartData) {
+	<div class="gl-card flush">
+		<div class="card-head">
+			<div>
+				<h3>Requests activity</h3>
+				<span class="h-sub">All requests across teams</span>
+			</div>
+			<div class="chart-range" id="dashboard-chart-range">
+				@chartRangeButton("1d", chartData.Span, chartData.BaseURL)
+				@chartRangeButton("7d", chartData.Span, chartData.BaseURL)
+				@chartRangeButton("1m", chartData.Span, chartData.BaseURL)
+			</div>
+		</div>
+		<div id="dashboard-chart">
+			@DashboardChartPartial(chartData)
+		</div>
+	</div>
+}
+
+templ chartRangeButton(span, current, baseURL string) {
+	<button
+		type="button"
+		class={ templ.KV("active", current == span) }
+		hx-get={ baseURL + "?span=" + span }
+		hx-target="#dashboard-chart"
+		hx-swap="innerHTML"
+	>{ strings.ToUpper(span) }</button>
+}
+
+templ activeSessionsCard(sessions []ActiveSessionView) {
+	if len(sessions) > 0 {
+		<div class="gl-card flush" style="margin-bottom:20px;overflow:hidden">
+			<div class="card-head">
+				<div>
+					<h3>Your active sessions</h3>
+					<span class="h-sub">
+						{ fmt.Sprintf("%d elevated session%s running right now", len(sessions), plural(len(sessions))) }
+					</span>
+				</div>
+				<a href="/requests/new" class="gl-btn gl-btn-secondary gl-btn-sm">
+					<span class="icon">
+						@icon.Plus(icon.Props{Size: 14})
+					</span>
+					Request more access
+				</a>
+			</div>
+			<div style="padding:16px 24px; display:flex; flex-direction:column; gap:12px">
+				for _, s := range sessions {
+					@sessionRow(s)
+				}
+			</div>
+		</div>
+	}
+}
+
+templ UserDashboardPage(layout LayoutData, data UserDashboardData) {
+	@Layout(layout) {
+		<div class="fade-in">
+			<div class="page-head">
+				<div>
+					<h1>Dashboard</h1>
+					<p>Your elevated-access sessions, approvals waiting on your team, and a snapshot of activity.</p>
+				</div>
+				<a href="/requests/new" class="gl-btn gl-btn-primary">
+					<span class="icon">
+						@icon.Plus(icon.Props{Size: 14})
+					</span>
+					New request
+				</a>
+			</div>
+
+			if len(data.Groups) == 0 {
+				<div class="gl-card">
+					<h3 style="margin:0 0 6px;font:600 15px/1.25 var(--font-sans-stack)">No team assignments</h3>
+					<p class="muted" style="margin:0;font-size:13px">
+						You are not a member of any SSO group referenced by a policy. Ask your administrator for access, or submit a new request once added.
+					</p>
+				</div>
+			} else {
+				<div id="action-result"></div>
+
+				@activeSessionsCard(data.ActiveSessions)
+				@pendingTeamBanner(data.Stats.TeamPending)
+
+				<div
+					id="dashboard-stats"
+					hx-get="/partials/dashboard-stats"
+					hx-trigger="every 30s"
+					hx-swap="innerHTML"
+				>
+					@UserDashboardStatsPartialWithSpark(data.Stats, data.Sparks, data.Stats.TeamPending)
+				</div>
+
+				<div style="display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;margin-bottom:16px">
+					@chartCard(data.Chart)
+					@quickRequestCard(data.QuickPolicies)
+				</div>
+
+				@recentRequestsCard("My recent requests", len(data.MyRequests), "/requests", trim10(data.MyRequests), false)
+
+				if len(data.TeamRequests) > 0 {
+					<div style="margin-top:20px">
+						@recentRequestsCard("Recent team requests", len(data.TeamRequests), "/requests", trim10(data.TeamRequests), true)
+					</div>
+				}
+			}
+		</div>
+	}
+}
+
+func trim10(reqs []domain.Request) []domain.Request {
+	if len(reqs) > 8 {
+		return reqs[:8]
+	}
+	return reqs
+}

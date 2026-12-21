@@ -1,0 +1,246 @@
+package ui
+
+import (
+	"fmt"
+	"glassier/internal/domain"
+	"glassier/internal/ui/components/icon"
+	"net/url"
+	"sort"
+	"strings"
+	"time"
+)
+
+// policyBroken reports whether a policy failed to resolve against AWS at
+// startup (e.g. a referenced permission set or account does not exist). Such
+// policies are shown flagged and cannot be requested.
+func policyBroken(p domain.Policy) bool {
+	return p.Error != ""
+}
+
+func formatDuration(d time.Duration) string {
+	return humanDuration(d)
+}
+
+func joinStrings(ss []string) string {
+	if len(ss) == 0 {
+		return "—"
+	}
+	return strings.Join(ss, ", ")
+}
+
+templ PoliciesPage(layout LayoutData, policies []domain.Policy) {
+	@Layout(layout) {
+		<div class="fade-in">
+			<div class="page-head">
+				<div>
+					<h1>Policies</h1>
+					<p>Available break-glass policies, grouped by team. Click a policy to see who can request it and the approval rules.</p>
+				</div>
+				<a href="/requests/new" class="gl-btn gl-btn-primary">New request</a>
+			</div>
+
+			<div class="req-grid">
+				<div>
+					if len(policies) == 0 {
+						<div class="empty-state">No policies loaded.</div>
+					} else {
+						{{ groups := groupPolicies(policies) }}
+						{{ sort.Slice(groups, func(i, j int) bool { return groups[i].Name < groups[j].Name }) }}
+						for _, g := range groups {
+							<div class="policy-group">
+								<div class="policy-group-head">
+									<h3>{ g.Name }</h3>
+									<span class="count">{ fmt.Sprintf("%d", len(g.Policies)) }</span>
+								</div>
+								<div class="policy-list">
+									for _, p := range g.Policies {
+										<a
+											class={ "policy-row", templ.KV("policy-row-warn", policyBroken(p)) }
+											href={ templ.SafeURL("/policies?selected=" + url.QueryEscape(p.Name)) }
+											hx-get={ "/partials/policy-detail?name=" + url.QueryEscape(p.Name) }
+											hx-target="#policy-detail"
+											hx-swap="innerHTML"
+											hx-push-url="false"
+											if policyBroken(p) {
+												title={ p.Error }
+											}
+											onclick="document.querySelectorAll('.policy-row').forEach(function(r){r.classList.remove('selected')}); this.classList.add('selected')"
+										>
+											<div class="pr-left">
+												<div class="pr-name">
+													if policyBroken(p) {
+														<span class="policy-warn-icon" title={ p.Error }>
+															@icon.TriangleAlert(icon.Props{Size: 14})
+														</span>
+													}
+													<span>{ p.Name }</span>
+													@Tag(p.Group)
+												</div>
+												if p.Description != "" {
+													<div class="pr-desc">{ truncDesc(p.Description, 130) }</div>
+												}
+											</div>
+											<div class="pr-meta">
+												{ fmt.Sprintf("%d accts", len(p.Accounts)) }
+												<b>{ fmt.Sprintf("%d perm-set%s", len(p.PermissionSets), plural(len(p.PermissionSets))) }</b>
+											</div>
+											<div class="pr-meta">
+												default
+												<b>{ humanDuration(p.Duration.Default) }</b>
+											</div>
+											<div class="pr-meta">
+												approval
+												<b>{ approvalSummary(p) }</b>
+											</div>
+										</a>
+									}
+								</div>
+							</div>
+						}
+					}
+				</div>
+
+				<div id="policy-detail">
+					@PolicyDetailPlaceholder()
+				</div>
+			</div>
+		</div>
+	}
+}
+
+templ PolicyDetailPlaceholder() {
+	<div class="policy-detail">
+		<h2>Pick a policy</h2>
+		<p class="pd-desc">Select a policy on the left to see its accounts, permission sets, approval flow, and default duration.</p>
+	</div>
+}
+
+templ PolicyDetailPartial(p domain.Policy) {
+	<div class="policy-detail fade-in">
+		<h2>{ p.Name }</h2>
+		<div class="pd-tags">
+			@Tag(p.Group)
+			<span class="gl-tag">{ fmt.Sprintf("%d accts", len(p.Accounts)) }</span>
+			if policyBroken(p) {
+				<span class="gl-tag policy-warn-tag">
+					@icon.TriangleAlert(icon.Props{Size: 12})
+					unavailable
+				</span>
+			}
+		</div>
+		if policyBroken(p) {
+			<div class="policy-warn-banner" role="alert">
+				<span class="policy-warn-icon">
+					@icon.TriangleAlert(icon.Props{Size: 16})
+				</span>
+				<span>This policy cannot be requested: { p.Error }. Fix the configuration or the AWS resource, then reload.</span>
+			</div>
+		}
+		if p.Description != "" {
+			<p class="pd-desc">{ p.Description }</p>
+		}
+
+		<div class="pd-section pd-section-stack">
+			<span class="label">Accounts</span>
+			<span class="value">
+				if len(p.Accounts) == 0 {
+					<span class="muted">None</span>
+				} else {
+					for _, a := range p.Accounts {
+						<div class="meta-row">
+							<span class="k">{ accountDisplay(a) }</span>
+							if a.ID != "" {
+								<span class="v"><code>{ a.ID }</code></span>
+							}
+						</div>
+					}
+				}
+			</span>
+		</div>
+
+		<div class="pd-section pd-section-stack">
+			<span class="label">Permission sets</span>
+			<span class="value">
+				for _, ps := range p.PermissionSets {
+					<div class={ "meta-row", templ.KV("policy-warn-muted", policyBroken(p)) }>
+						<span class="k">{ ps.Name }</span>
+						if ps.ARN != "" {
+							<span class="v"><code>{ truncARN(ps.ARN) }</code></span>
+						}
+					</div>
+				}
+			</span>
+		</div>
+
+		<div class="pd-section">
+			<span class="label">Approval</span>
+			<span class="value">
+				<div class="meta-row">
+					<span class="k">Self-approval</span>
+					<span class="v">
+						if p.Approval.Self {
+							Yes
+						} else {
+							No
+						}
+					</span>
+				</div>
+				<div class="meta-row">
+					<span class="k">Required count</span>
+					<span class="v">{ fmt.Sprintf("%d", p.Approval.RequiredCount) }</span>
+				</div>
+				<div class="meta-row">
+					<span class="k">Groups</span>
+					<span class="v">{ joinStrings(p.Approval.Groups) }</span>
+				</div>
+				<div class="meta-row">
+					<span class="k">Users</span>
+					<span class="v">{ joinStrings(p.Approval.Users) }</span>
+				</div>
+			</span>
+		</div>
+
+		<div class="pd-section">
+			<span class="label">Duration</span>
+			<span class="value">
+				<div class="meta-row">
+					<span class="k">Default</span>
+					<span class="v">{ humanDuration(p.Duration.Default) }</span>
+				</div>
+				<div class="meta-row">
+					<span class="k">Maximum</span>
+					<span class="v">{ humanDuration(p.Duration.Max) }</span>
+				</div>
+			</span>
+		</div>
+
+		<div style="margin-top:18px">
+			if policyBroken(p) {
+				<span class="gl-btn gl-btn-primary gl-btn-block" aria-disabled="true" style="opacity:0.5;pointer-events:none;cursor:not-allowed">
+					Unavailable — see warning
+				</span>
+			} else {
+				<a class="gl-btn gl-btn-primary gl-btn-block" href={ templ.SafeURL("/requests/new?policy=" + url.QueryEscape(p.Name)) }>
+					Request access with this policy
+				</a>
+			}
+		</div>
+	</div>
+}
+
+func accountDisplay(a domain.Account) string {
+	if a.Name != "" {
+		return a.Name
+	}
+	if a.ID != "" {
+		return a.ID
+	}
+	return "—"
+}
+
+func truncARN(arn string) string {
+	if len(arn) > 60 {
+		return arn[:30] + "…" + arn[len(arn)-25:]
+	}
+	return arn
+}

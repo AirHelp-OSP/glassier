@@ -1,0 +1,24 @@
+# Demo policy that intentionally fails to resolve. The noop resolver used in
+# local development treats any account or permission set name starting with
+# "missing-" as not-found, mirroring the configuration-drift scenario seen
+# in production. With `docker compose up` you can verify how an unresolved
+# policy is surfaced (admin view, /metrics, startup logs) without needing a
+# real AWS environment.
+# yaml-language-server: $schema=policy.schema.json
+version: v1alpha1
+policies:
+  - name: broken-demo
+    description: "Demo policy with a non-existent permission set — used to preview the unresolved-policy UX locally."
+    group: "Admin"
+    accounts:
+      - name: "production"
+    permission_sets:
+      - name: "missing-permission-set"
+    approval:
+      self: true
+      groups: []
+      users: []
+      required_count: 1
+    duration:
+      default: 1h
+      max: 4h

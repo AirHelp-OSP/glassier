@@ -1,0 +1,20 @@
+# Version control
+.git
+.gitignore
+
+# Documentation
+docs/
+README.md
+CLAUDE.md
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Build artifacts
+bin/
+
+# Test artifacts
+*_test.go

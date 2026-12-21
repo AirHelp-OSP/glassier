@@ -1,0 +1,87 @@
+package ui
+
+import "glassier/internal/domain"
+
+type SettingsData struct {
+	Preferences domain.NotificationPreferences
+	Saved       bool
+}
+
+func notificationLabel(event domain.NotificationEvent) (string, string) {
+	switch event {
+	case domain.NotifyMyRequestApproved:
+		return "My request was approved", "Sent when someone else approves your request."
+	case domain.NotifyMySessionStarted:
+		return "My session started", "Sent when your access is granted."
+	case domain.NotifyMySessionExpiring:
+		return "15 minutes before my session ends", "Sent once for each expiry, so again after an extension."
+	case domain.NotifyMySessionEnded:
+		return "My session ended", "Sent when your access expires or is revoked."
+	case domain.NotifyMyRequestPending:
+		return "My request is waiting for my own approval", "Only for policies that let you approve your own requests. Lets you approve from Slack."
+	case domain.NotifyTeamApprovalNeeded:
+		return "Someone from my team needs an approval", "Sent with Approve and Deny buttons."
+	case domain.NotifyTeamExtensionNeeded:
+		return "Someone from my team asks to extend a session", "Sent with Approve and Deny buttons."
+	case domain.NotifyTeamSessionStarted:
+		return "Someone from my team started a session", ""
+	case domain.NotifyTeamSessionEnded:
+		return "Someone from my team ended a session", "Sent when their access expires or is revoked."
+	}
+	return string(event), ""
+}
+
+templ notificationToggles(events []domain.NotificationEvent, prefs domain.NotificationPreferences) {
+	for _, event := range events {
+		{{ title, help := notificationLabel(event) }}
+		<label class="pref-row">
+			<span class="pref-text">
+				<span class="pref-title">{ title }</span>
+				if help != "" {
+					<span class="pref-help">{ help }</span>
+				}
+			</span>
+			<input type="checkbox" class="pref-switch" name="events" value={ string(event) } checked?={ prefs[event] }/>
+		</label>
+	}
+}
+
+templ SettingsPage(layout LayoutData, data SettingsData) {
+	@Layout(layout) {
+		<div class="fade-in">
+			<div class="page-head">
+				<div>
+					<h1>Settings</h1>
+					<p>Your personal preferences. They apply only to you.</p>
+				</div>
+			</div>
+
+			<form method="POST" action="/settings/notifications" class="settings-form">
+				<div class="gl-card flush">
+					<div class="card-head">
+						<h3>Notifications</h3>
+						<span class="h-sub">Slack direct messages, all off until you turn them on</span>
+					</div>
+					<div class="card-body">
+						<div class="pref-group">
+							<h4>Personal notifications</h4>
+							<p>About your own requests and sessions.</p>
+							@notificationToggles(domain.PersonalNotificationEvents, data.Preferences)
+						</div>
+						<div class="pref-group">
+							<h4>Team notifications</h4>
+							<p>About requests of teammates you can approve: you are listed as an approver of the policy or belong to one of its approver groups.</p>
+							@notificationToggles(domain.TeamNotificationEvents, data.Preferences)
+						</div>
+					</div>
+				</div>
+				<div class="settings-actions">
+					<button type="submit" class="gl-btn gl-btn-primary">Save</button>
+					if data.Saved {
+						<span class="settings-saved" role="status">Saved</span>
+					}
+				</div>
+			</form>
+		</div>
+	}
+}
