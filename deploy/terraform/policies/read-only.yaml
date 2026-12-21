@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=../../../policies/policy.schema.json
+version: v1alpha1
+policies:
+  - name: production-read-only
+    description: "Short read-only access to production for troubleshooting"
+    group: "developers"
+    accounts:
+      - name: "production"
+    permission_sets:
+      - name: "ReadOnlyAccess"
+    approval:
+      self: true
+      groups: []
+      users: []
+      required_count: 1
+    duration:
+      default: 30m
+      max: 2h

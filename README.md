@@ -84,6 +84,22 @@ docker build -t glassier .
 go run ./cmd/glassier serve
 ```
 
+## Deployment
+
+### Container image
+
+Release images are published to the GitHub Container Registry and can be pulled without building anything:
+
+```bash
+docker pull ghcr.io/airhelp-osp/glassier:latest
+```
+
+> **Warning:** `latest` moves with every release. In production, pin the image to the latest available semver version, for example `ghcr.io/airhelp-osp/glassier:X.Y.Z`. The versions are listed on the [releases page](https://github.com/AirHelp-OSP/glassier/releases).
+
+### AWS ECS
+
+[`deploy/terraform`](deploy/terraform) is a Terraform example that runs Glassier on AWS ECS (Fargate). It creates the ECS cluster, the service and its task definition, stores the policy files in Parameter Store, reads the secrets from Parameter Store and sets up the IAM permissions. See its [README](deploy/terraform/README.md) for what you need to bring.
+
 ## Documentation
 
 ### How It Works
@@ -292,7 +308,7 @@ This means Glassier **never directly creates IAM roles or attaches policies**. I
 
 #### IAM Permissions
 
-Glassier requires specific IAM permissions to manage SSO account assignments and IAM roles. See [`docs/aws-iam-policy.json`](docs/aws-iam-policy.json) for the full IAM policy, and [`docs/terraform.md`](docs/terraform.md) for a complete Terraform example with ECS task and execution roles.
+Glassier requires specific IAM permissions to manage SSO account assignments and IAM roles. See [`docs/aws-iam-policy.json`](docs/aws-iam-policy.json) for the full IAM policy, and [`docs/terraform.md`](docs/terraform.md) for a complete Terraform example with ECS task and execution roles. A full ECS (Fargate) deployment example lives in [`deploy/terraform`](deploy/terraform).
 
 > **Note:** The policy includes IAM role management permissions (`iam:CreateRole`, `iam:DeleteRole`, etc.) scoped to the path `arn:aws:iam::*:role/aws-reserved/sso.amazonaws.com/*`. Although Glassier holds these permissions, it **cannot** create or modify roles in this path itself — this path is reserved exclusively for AWS IAM Identity Center. Any direct attempt to manage roles there will be rejected with:
 >

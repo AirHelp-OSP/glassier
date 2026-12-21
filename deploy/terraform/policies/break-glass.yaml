@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=../../../policies/policy.schema.json
+version: v1alpha1
+policies:
+  - name: production-break-glass
+    description: "Emergency administrator access to production during an incident"
+    group: "on-call"
+    accounts:
+      - id: "111111111111"
+    permission_sets:
+      - name: "AdministratorAccess"
+    approval:
+      self: false
+      groups:
+        - "platform-leads"
+      users:
+        - "cto@example.com"
+      required_count: 1
+    duration:
+      default: 1h
+      max: 4h

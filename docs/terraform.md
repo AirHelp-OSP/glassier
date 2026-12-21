@@ -2,6 +2,8 @@
 
 This document provides example Terraform configuration for deploying Glassier on AWS ECS with the required IAM permissions.
 
+For a complete example with the ECS cluster, service, task definition and Parameter Store configuration, see [`deploy/terraform`](../deploy/terraform).
+
 ## IAM Roles
 
 Glassier requires two IAM roles:
