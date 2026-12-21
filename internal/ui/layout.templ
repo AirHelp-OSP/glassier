@@ -1,0 +1,276 @@
+package ui
+
+import (
+	"fmt"
+	"glassier/internal/ui/components/icon"
+	"glassier/internal/ui/components/input"
+	"glassier/internal/ui/components/label"
+	"glassier/internal/ui/components/popover"
+	"glassier/internal/ui/components/selectbox"
+	"glassier/internal/ui/components/textarea"
+)
+
+type LayoutData struct {
+	Title             string
+	Path              string
+	UserEmail         string
+	Version           string
+	IsAdmin           bool
+	PendingMineCount  int
+	PendingTeamCount  int
+	ActiveCount       int
+	Env               string
+}
+
+// sidebarLink renders a single sidebar nav item with optional badge.
+templ sidebarLink(href, ariaLabel string, active bool, badge int) {
+	<a
+		href={ templ.SafeURL(href) }
+		class={ "sb-link", templ.KV("active", active) }
+		aria-label={ ariaLabel }
+	>
+		{ children... }
+		if badge > 0 {
+			<span class="sb-badge">{ fmt.Sprintf("%d", badge) }</span>
+		}
+	</a>
+}
+
+templ Layout(data LayoutData) {
+	<!DOCTYPE html>
+	<html lang="en" data-theme="light" data-accent="blue" data-density="comfortable" data-badges="soft">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<title>{ data.Title } — Glassier</title>
+			<link href="/static/css/output.css" rel="stylesheet"/>
+			<script src="https://unpkg.com/htmx.org@2.0.4"></script>
+			<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+			<script>
+				// Apply theme before render to prevent flash.
+				(function() {
+					var pref = localStorage.getItem('themePreference') || 'system';
+					var isDark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+					document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+				})();
+			</script>
+		</head>
+		<body>
+			@popover.Script()
+			@selectbox.Script()
+			@input.Script()
+			@textarea.Script()
+			@label.Script()
+			<div class="app">
+				<aside class="sb">
+					<div class="sb-brand">
+						<a href="/" class="mark" aria-label="Glassier home" style="text-decoration:none">
+							@icon.ShieldCheck(icon.Props{Size: 24})
+						</a>
+						<span class="wordmark">Glassier</span>
+						if data.Env != "" {
+							<span class="env">{ data.Env }</span>
+						}
+					</div>
+
+					<div class="sb-section">
+						@sidebarLink("/", "Dashboard", data.Path == "/", 0) {
+							<span class="icon">
+								@icon.LayoutDashboard(icon.Props{Size: 16})
+							</span>
+							<span class="label">Dashboard</span>
+						}
+					</div>
+
+					<div class="sb-section">
+						<div class="sb-section-label">Requests</div>
+						@sidebarLink("/requests/new", "New request", data.Path == "/requests/new", 0) {
+							<span class="icon">
+								@icon.Plus(icon.Props{Size: 16})
+							</span>
+							<span class="label">New request</span>
+						}
+						@sidebarLink("/requests", "All requests", data.Path == "/requests", data.PendingTeamCount) {
+							<span class="icon">
+								@icon.List(icon.Props{Size: 16})
+							</span>
+							<span class="label">All requests</span>
+						}
+					</div>
+
+					if data.IsAdmin {
+						<div class="sb-section">
+							<div class="sb-section-label">Admin</div>
+							@sidebarLink("/admin/analytics", "Analytics", data.Path == "/admin/analytics", 0) {
+								<span class="icon">
+									@icon.ChartLine(icon.Props{Size: 16})
+								</span>
+								<span class="label">Analytics</span>
+							}
+							@sidebarLink("/admin/requests", "All requests (admin)", data.Path == "/admin/requests", 0) {
+								<span class="icon">
+									@icon.List(icon.Props{Size: 16})
+								</span>
+								<span class="label">All requests</span>
+							}
+							@sidebarLink("/admin/audit", "Audit", data.Path == "/admin/audit", 0) {
+								<span class="icon">
+									@icon.ScanSearch(icon.Props{Size: 16})
+								</span>
+								<span class="label">Audit</span>
+							}
+						</div>
+					}
+
+					<div class="sb-section">
+						<div class="sb-section-label">Configuration</div>
+						@sidebarLink("/policies", "Policies", data.Path == "/policies", 0) {
+							<span class="icon">
+								@icon.ScrollText(icon.Props{Size: 16})
+							</span>
+							<span class="label">Policies</span>
+						}
+					</div>
+
+					<div class="sb-foot">
+						<div class="sb-user">
+							@AvatarFromEmail(data.UserEmail, 28)
+							<span class="email" title={ data.UserEmail }>{ data.UserEmail }</span>
+						</div>
+						<div class="sb-actions">
+							<a href="/api/docs" target="_blank" rel="noopener" title="API docs" aria-label="API docs">
+								@icon.FileText(icon.Props{Size: 16})
+							</a>
+							<a href="/settings" title="Settings" aria-label="Settings">
+								@icon.Settings(icon.Props{Size: 16})
+							</a>
+							<button type="button" onclick="cycleTheme()" title="Toggle theme" aria-label="Toggle theme">
+								<span class="theme-light">
+									@icon.Sun(icon.Props{Size: 16})
+								</span>
+								<span class="theme-dark" style="display:none">
+									@icon.Moon(icon.Props{Size: 16})
+								</span>
+							</button>
+							<form method="POST" action="/auth/logout">
+								<button type="submit" title="Log out" aria-label="Log out">
+									@icon.LogOut(icon.Props{Size: 16})
+								</button>
+							</form>
+							if data.Version != "" {
+								<span class="sb-version" title="Version">{ data.Version }</span>
+							}
+						</div>
+					</div>
+				</aside>
+
+				<div class="main">
+					<header class="topbar">
+						<nav class="crumbs" aria-label="Breadcrumb">
+							@breadcrumbs(data)
+						</nav>
+						<div class="spacer"></div>
+						<div class="topbar-actions"></div>
+					</header>
+					<div class="scroll">
+						{ children... }
+					</div>
+				</div>
+			</div>
+
+			<script>
+				function cycleTheme() {
+					var html = document.documentElement;
+					var isDark = html.getAttribute('data-theme') === 'dark';
+					var next = isDark ? 'light' : 'dark';
+					html.setAttribute('data-theme', next);
+					localStorage.setItem('themePreference', next);
+					document.querySelectorAll('.theme-light').forEach(function(el){ el.style.display = next === 'dark' ? 'none' : ''; });
+					document.querySelectorAll('.theme-dark').forEach(function(el){ el.style.display = next === 'dark' ? '' : 'none'; });
+				}
+				// Apply correct icon state on initial load.
+				(function() {
+					var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+					document.querySelectorAll('.theme-light').forEach(function(el){ el.style.display = isDark ? 'none' : ''; });
+					document.querySelectorAll('.theme-dark').forEach(function(el){ el.style.display = isDark ? '' : 'none'; });
+				})();
+
+				// Live session countdown — ticks every 1s for any [data-expires-at] node.
+				(function() {
+					function pad(n) { return n < 10 ? '0' + n : '' + n; }
+					function fmt(ms) {
+						if (ms <= 0) return '00:00:00';
+						var s = Math.floor(ms / 1000);
+						var h = Math.floor(s / 3600);
+						var m = Math.floor((s % 3600) / 60);
+						var sec = s % 60;
+						return pad(h) + ':' + pad(m) + ':' + pad(sec);
+					}
+					function tick() {
+						document.querySelectorAll('[data-expires-at]').forEach(function(row) {
+							var exp = parseInt(row.getAttribute('data-expires-at'), 10);
+							var started = parseInt(row.getAttribute('data-started-at'), 10);
+							if (!exp) return;
+							var now = Date.now();
+							var remaining = exp - now;
+							var total = exp - started;
+							var timeEl = row.querySelector('.countdown .time');
+							var progEl = row.querySelector('.session-progress');
+							if (timeEl) timeEl.textContent = fmt(remaining);
+							if (progEl && total > 0) {
+								var pct = Math.max(0, Math.min(100, (remaining / total) * 100));
+								progEl.style.width = pct + '%';
+							}
+							if (remaining <= 10 * 60 * 1000) {
+								row.classList.add('warn');
+							} else {
+								row.classList.remove('warn');
+							}
+						});
+					}
+					tick();
+					setInterval(tick, 1000);
+				})();
+			</script>
+		</body>
+	</html>
+}
+
+// breadcrumbs renders the topbar breadcrumb trail derived from the URL path.
+templ breadcrumbs(data LayoutData) {
+	if data.Path == "/" {
+		<span>Dashboard</span>
+	} else if data.Path == "/requests" {
+		<a class="root" href="/">Glassier</a>
+		<span class="sep">/</span>
+		<span>Requests</span>
+	} else if data.Path == "/requests/new" {
+		<a class="root" href="/requests">Requests</a>
+		<span class="sep">/</span>
+		<span>New request</span>
+	} else if data.Path == "/policies" {
+		<a class="root" href="/">Glassier</a>
+		<span class="sep">/</span>
+		<span>Policies</span>
+	} else if data.Path == "/settings" {
+		<a class="root" href="/">Glassier</a>
+		<span class="sep">/</span>
+		<span>Settings</span>
+	} else if data.Path == "/admin/analytics" {
+		<a class="root" href="/">Glassier</a>
+		<span class="sep">/</span>
+		<span>Analytics</span>
+	} else if data.Path == "/admin/requests" {
+		<a class="root" href="/">Admin</a>
+		<span class="sep">/</span>
+		<span>All requests</span>
+	} else if data.Path == "/admin/audit" {
+		<a class="root" href="/">Admin</a>
+		<span class="sep">/</span>
+		<span>Audit</span>
+	} else {
+		<a class="root" href="/">Glassier</a>
+		<span class="sep">/</span>
+		<span>{ data.Title }</span>
+	}
+}

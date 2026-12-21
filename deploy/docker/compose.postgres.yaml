@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: glassier
+      POSTGRES_USER: glassier
+      POSTGRES_PASSWORD: glassier
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glassier"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  dex:
+    image: dexidp/dex:latest
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    ports:
+      - "5556:5556"
+    volumes:
+      - ./dex.yaml:/etc/dex/config.yaml:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:5556/dex/.well-known/openid-configuration",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  glassier:
+    build:
+      context: ../..
+    ports:
+      - "8000:8080"
+    environment:
+      DATABASE_URL: "postgres://glassier:glassier@postgres:5432/glassier?sslmode=disable"
+      POLICIES_PATH: "/policies"
+      OIDC_ISSUER: "http://dex:5556/dex"
+      OIDC_CLIENT_ID: "glassier"
+      OIDC_CLIENT_SECRET: "glassier-secret"
+      OIDC_REDIRECT_URL: "http://localhost:8000/auth/callback"
+      OIDC_EXTERNAL_ISSUER: "http://localhost:5556/dex"
+      SECURE_DEV_MODE: "true"
+    volumes:
+      - ../../policies:/policies:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      dex:
+        condition: service_healthy
+    develop:
+      # `docker compose up --watch` rebuilds the image and recreates the
+      # glassier container whenever any of these build inputs change.
+      watch:
+        - path: ../../cmd
+          action: rebuild
+        - path: ../../internal
+          action: rebuild
+        - path: ../../assets
+          action: rebuild
+        - path: ../../go.mod
+          action: rebuild
+        - path: ../../go.sum
+          action: rebuild
+        - path: ../../Dockerfile
+          action: rebuild
+
+volumes:
+  pgdata: {}

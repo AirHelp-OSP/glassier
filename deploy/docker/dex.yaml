@@ -1,0 +1,26 @@
+issuer: http://dex:5556/dex
+
+issuerRotation:
+- issuer: http://localhost:5556/dex
+
+storage:
+  type: sqlite3
+  config:
+    file: ":memory:"
+
+web:
+  http: 0.0.0.0:5556
+
+staticClients:
+  - id: glassier
+    secret: glassier-secret
+    name: Glassier
+    redirectURIs:
+      - http://localhost:8000/auth/callback
+
+enablePasswordDB: true
+
+staticPasswords:
+  - email: user@example.com
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: user

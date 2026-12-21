@@ -1,0 +1,145 @@
+package ui
+
+import (
+	"fmt"
+	"glassier/internal/domain"
+	"glassier/internal/ui/components/alert"
+	"glassier/internal/ui/components/icon"
+)
+
+templ AuditPage(layout LayoutData, isRunning bool, result *domain.AuditScanResult) {
+	@Layout(layout) {
+		<div class="fade-in">
+			<div class="page-head">
+				<div>
+					<h1>SSO direct-assignment audit</h1>
+					<p>Find AWS SSO users who have permission sets attached directly instead of via groups. Direct assignments bypass group-based access control.</p>
+				</div>
+			</div>
+
+			<div class="audit-runner">
+				<div class="ar-icon">
+					@icon.ScanSearch(icon.Props{Size: 20})
+				</div>
+				<div class="ar-body">
+					<h3>Permission audit scan</h3>
+					<p>
+						Sweeps every account for users with direct permission-set assignments.
+						The scan is read-only and safe to re-run.
+					</p>
+					if result != nil {
+						<div class="ar-meta">
+							<span><b>Last run:</b>{ result.ScannedAt.UTC().Format("2006-01-02 15:04 UTC") }</span>
+							<span><b>Users:</b>{ fmt.Sprintf("%d", result.TotalUsers) }</span>
+							<span><b>Findings:</b>{ fmt.Sprintf("%d", result.TotalAssignments) }</span>
+						</div>
+					}
+				</div>
+				<div>
+					if isRunning {
+						<button class="gl-btn gl-btn-secondary" onclick="window.location.reload()">Refresh</button>
+					} else {
+						<form method="POST" action="/admin/audit/run">
+							<button type="submit" class="gl-btn gl-btn-primary">
+								<span class="icon">
+									@icon.RefreshCw(icon.Props{Size: 14})
+								</span>
+								Run scan
+							</button>
+						</form>
+					}
+				</div>
+			</div>
+
+			if isRunning {
+				<div class="banner">
+					<span class="icon">
+						@icon.Clock(icon.Props{Size: 18})
+					</span>
+					<div class="b-text">
+						Audit scan in progress…
+						<small>This page does not auto-refresh. Reload to check for results.</small>
+					</div>
+				</div>
+			}
+
+			if result != nil {
+				@AuditScanResultCard(*result)
+			}
+		</div>
+	}
+}
+
+templ AuditScanResultCard(result domain.AuditScanResult) {
+	<div class="gl-card flush">
+		<div class="card-head">
+			<div>
+				<h3>Findings</h3>
+				<span class="h-sub">
+					{ fmt.Sprintf("%d direct assignment%s across %d user%s", result.TotalAssignments, plural(result.TotalAssignments), result.TotalUsers, plural(result.TotalUsers)) }
+				</span>
+			</div>
+		</div>
+		if len(result.Assignments) == 0 {
+			<div style="padding:24px">
+				<div class="empty-state">No direct assignments found — all permission set assignments are managed through SSO groups.</div>
+			</div>
+		} else {
+			<div style="overflow-x:auto">
+				<table class="tbl">
+					<thead>
+						<tr>
+							<th>User</th>
+							<th>Email</th>
+							<th>Permission set</th>
+							<th>Account</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, a := range result.Assignments {
+							<tr>
+								<td>
+									<div style="display:flex;align-items:center;gap:8px">
+										@AvatarFromEmail(a.UserEmail, 22)
+										<span style="font-weight:500">{ a.UserDisplayName }</span>
+									</div>
+								</td>
+								<td class="muted">{ a.UserEmail }</td>
+								<td>
+									@Tag(a.PermissionSetName)
+								</td>
+								<td>
+									if a.AccountName != "" {
+										<div style="display:flex;flex-direction:column;gap:2px">
+											<span>{ a.AccountName }</span>
+											<span class="muted" style="font-family:var(--font-mono-stack);font-size:11px">{ a.AccountID }</span>
+										</div>
+									} else {
+										<span style="font-family:var(--font-mono-stack)">{ a.AccountID }</span>
+									}
+								</td>
+								<td>
+									<div class="row-actions">
+										<button class="gl-btn gl-btn-danger-soft gl-btn-sm" title="Revoke direct assignment (not implemented yet)">Revoke</button>
+									</div>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</div>
+}
+
+templ AuditErrorPartial(errMsg string) {
+	@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
+		@alert.Title() {
+			Audit failed
+		}
+		@alert.Description() {
+			{ errMsg }
+		}
+	}
+}

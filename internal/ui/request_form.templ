@@ -1,0 +1,361 @@
+package ui
+
+import (
+	"fmt"
+	"glassier/internal/domain"
+	"glassier/internal/ui/components/alert"
+	"glassier/internal/ui/components/icon"
+	"net/url"
+	"sort"
+)
+
+type RequestFormData struct {
+	Policies        []domain.Policy
+	PreselectPolicy string
+	// PreselectPolicyObj is the resolved policy for PreselectPolicy (nil if none or
+	// unknown). When set, its permission sets, accounts, and approval flow are
+	// rendered server-side so they show immediately without waiting for a change
+	// event that never fires for an already-checked radio.
+	PreselectPolicyObj *domain.Policy
+}
+
+func groupPolicies(policies []domain.Policy) []policyGroup {
+	bucket := map[string][]domain.Policy{}
+	order := []string{}
+	for _, p := range policies {
+		g := p.Group
+		if g == "" {
+			g = "Other"
+		}
+		if _, ok := bucket[g]; !ok {
+			order = append(order, g)
+		}
+		bucket[g] = append(bucket[g], p)
+	}
+	sort.Strings(order)
+	out := make([]policyGroup, 0, len(order))
+	for _, g := range order {
+		ps := bucket[g]
+		sort.Slice(ps, func(i, j int) bool { return ps[i].Name < ps[j].Name })
+		out = append(out, policyGroup{Name: g, Policies: ps})
+	}
+	return out
+}
+
+type policyGroup struct {
+	Name     string
+	Policies []domain.Policy
+}
+
+templ RequestFormPage(layout LayoutData, policies []domain.Policy) {
+	@RequestFormPageWith(layout, RequestFormData{Policies: policies})
+}
+
+templ RequestFormPageWith(layout LayoutData, data RequestFormData) {
+	@Layout(layout) {
+		<div class="fade-in">
+			<div class="page-head">
+				<div>
+					<h1>New request</h1>
+					<p>Pick a policy, the accounts you need, a duration, and a reason. We'll route it to the right approvers.</p>
+				</div>
+			</div>
+
+			<form
+				hx-post="/requests"
+				hx-target="#result"
+				hx-swap="innerHTML"
+				class="fade-in"
+			>
+				<div class="req-grid">
+					<div class="gl-card">
+						<h3 style="margin:0 0 16px;font:600 13px/1 var(--font-sans-stack);text-transform:uppercase;letter-spacing:0.06em;color:var(--text-tertiary)">Policy</h3>
+
+						for _, g := range groupPolicies(data.Policies) {
+							<div class="policy-group">
+								<div class="policy-group-head">
+									<h3>{ g.Name }</h3>
+									<span class="count">{ fmt.Sprintf("%d", len(g.Policies)) }</span>
+								</div>
+								<div class="policy-grid">
+									for _, p := range g.Policies {
+										<label
+											class={ "policy-pick",
+												templ.KV("selected", data.PreselectPolicy == p.Name && !policyBroken(p)),
+												templ.KV("policy-pick-disabled", policyBroken(p)) }
+											if policyBroken(p) {
+												title={ p.Error }
+											} else {
+												title={ p.Description }
+											}
+										>
+											<input
+												type="radio"
+												name="policy_name"
+												value={ p.Name }
+												required
+												disabled?={ policyBroken(p) }
+												checked?={ data.PreselectPolicy == p.Name && !policyBroken(p) }
+												if !policyBroken(p) {
+													hx-get={ "/partials/policy-options?policy_name=" + url.QueryEscape(p.Name) }
+													hx-target="#policy-options-container"
+													hx-swap="innerHTML"
+													onchange="document.querySelectorAll('.policy-pick').forEach(function(el){el.classList.remove('selected')}); this.closest('.policy-pick').classList.add('selected')"
+												}
+											/>
+											<div class="pp-head">
+												if policyBroken(p) {
+													<span class="policy-warn-icon" title={ p.Error }>
+														@icon.TriangleAlert(icon.Props{Size: 12})
+													</span>
+												}
+												<span class="pp-title">{ p.Name }</span>
+												@Tag(p.Group)
+											</div>
+											if policyBroken(p) {
+												<span class="pp-desc policy-warn-text">Unavailable: { p.Error }</span>
+											} else if p.Description != "" {
+												<span class="pp-desc">{ truncDesc(p.Description, 140) }</span>
+											}
+											<div class="pp-meta">
+												<span class="item">
+													@icon.Clock(icon.Props{Size: 12})
+													default { humanDuration(p.Duration.Default) }
+												</span>
+												<span class="item">
+													@icon.Users(icon.Props{Size: 12})
+													{ approvalSummary(p) }
+												</span>
+												<span class="item">
+													@icon.LayoutDashboard(icon.Props{Size: 12})
+													{ fmt.Sprintf("%d accounts", len(p.Accounts)) }
+												</span>
+											</div>
+										</label>
+									}
+								</div>
+							</div>
+						}
+
+						<div id="policy-options-container" style="margin-top:24px">
+							if data.PreselectPolicyObj != nil {
+								@PolicyOptionsPartial(data.PreselectPolicyObj.PermissionSets, data.PreselectPolicyObj.Accounts)
+							}
+						</div>
+
+						<div class="field" style="margin-top:18px">
+							<label class="field-label" for="duration">Duration</label>
+							<div class="preset-row" id="duration-presets">
+								<button type="button" class="preset" data-duration="30m" onclick="setDuration(this, '30m')">30m</button>
+								<button type="button" class="preset" data-duration="1h" onclick="setDuration(this, '1h')">1h</button>
+								<button type="button" class="preset" data-duration="2h" onclick="setDuration(this, '2h')">2h</button>
+								<button type="button" class="preset" data-duration="4h" onclick="setDuration(this, '4h')">4h</button>
+							</div>
+							<input
+								type="text"
+								id="duration"
+								name="duration"
+								class="gl-input"
+								placeholder="e.g. 1h, 30m (leave empty for policy default)"
+								style="margin-top:8px"
+								oninput="document.querySelectorAll('#duration-presets .preset').forEach(function(b){b.classList.remove('active')})"
+							/>
+							<p class="field-help">Go duration format: 30m, 1h, 2h30m, etc.</p>
+						</div>
+
+						<div class="field">
+							<label class="field-label" for="reason">Reason</label>
+							<textarea
+								id="reason"
+								name="reason"
+								class="gl-textarea"
+								rows="3"
+								placeholder="Explain why you need elevated access…"
+								required
+								minlength="10"
+							></textarea>
+							<p class="field-help">Be specific — this lands in the audit trail.</p>
+						</div>
+
+						<div style="display:flex;gap:10px;margin-top:8px">
+							<button type="submit" class="gl-btn gl-btn-primary gl-btn-lg">Submit request</button>
+							<a href="/requests" class="gl-btn gl-btn-textual gl-btn-lg">Cancel</a>
+						</div>
+
+						<div id="result" style="margin-top:16px"></div>
+					</div>
+
+					<aside class="policy-detail" id="approval-preview">
+						if data.PreselectPolicyObj != nil {
+							@approvalFlow(*data.PreselectPolicyObj)
+						} else {
+							@approvalFlowEmpty()
+						}
+					</aside>
+				</div>
+			</form>
+
+			<script>
+				function setDuration(btn, val) {
+					document.querySelectorAll('#duration-presets .preset').forEach(function(b){ b.classList.remove('active'); });
+					btn.classList.add('active');
+					document.getElementById('duration').value = val;
+				}
+			</script>
+		</div>
+	}
+}
+
+templ PolicyOptionsPartial(permissionSets []domain.PermissionSet, accounts []domain.Account) {
+	<div class="fade-in" style="display:grid;grid-template-columns:repeat(2,1fr);gap:16px">
+		if len(permissionSets) > 0 {
+			<div class="field">
+				<label class="field-label" for="permission_set_name">Permission set</label>
+				<select
+					id="permission_set_name"
+					name="permission_set_name"
+					required
+					class="gl-select"
+				>
+					<option value="" disabled selected>Select a permission set…</option>
+					for _, ps := range permissionSets {
+						<option value={ ps.Name }>{ ps.Name }</option>
+					}
+				</select>
+			</div>
+		}
+		if len(accounts) > 0 {
+			<div class="field">
+				<div style="display:flex;justify-content:space-between;align-items:center">
+					<label class="field-label">Accounts</label>
+					<button
+						type="button"
+						class="gl-btn gl-btn-textual gl-btn-sm"
+						onclick="
+							var cbs = this.closest('.field').querySelectorAll('input[name=account_ids]');
+							var allChecked = Array.from(cbs).every(function(cb){return cb.checked;});
+							cbs.forEach(function(cb){ cb.checked = !allChecked; });
+							this.textContent = allChecked ? 'Select all' : 'Deselect all';
+						"
+					>Select all</button>
+				</div>
+				<div style="display:flex;flex-direction:column;gap:6px;padding:8px 0">
+					for _, acct := range accounts {
+						<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px">
+							<input
+								type="checkbox"
+								name="account_ids"
+								value={ acct.ID }
+								style="width:14px;height:14px;accent-color:var(--accent)"
+							/>
+							if acct.Name != "" {
+								<span>{ acct.Name }</span>
+								<span class="muted" style="font-family:var(--font-mono-stack);font-size:11.5px">({ acct.ID })</span>
+							} else {
+								<span style="font-family:var(--font-mono-stack)">{ acct.ID }</span>
+							}
+						</label>
+					}
+				</div>
+				<p class="field-help">Pick the accounts you need access to.</p>
+			</div>
+		}
+	</div>
+}
+
+templ PermissionSetsPartial(permissionSets []domain.PermissionSet) {
+	@PolicyOptionsPartial(permissionSets, nil)
+}
+
+// PolicyOptionsResponse is the HTMX response when a policy is selected: it fills
+// #policy-options-container with the permission sets/accounts and updates the
+// #approval-preview aside out-of-band so the approval flow reflects the choice.
+templ PolicyOptionsResponse(p domain.Policy) {
+	@PolicyOptionsPartial(p.PermissionSets, p.Accounts)
+	<aside class="policy-detail" id="approval-preview" hx-swap-oob="true">
+		@approvalFlow(p)
+	</aside>
+}
+
+// approverCount is the number of approvals a non-self-approve policy needs.
+func approverCount(p domain.Policy) int {
+	if p.Approval.RequiredCount > 0 {
+		return p.Approval.RequiredCount
+	}
+	return 1
+}
+
+// approvalFlowEmpty is the initial state before a policy is picked.
+templ approvalFlowEmpty() {
+	<h2>Approval flow</h2>
+	<div class="pd-tags">
+		<span class="gl-tag">preview</span>
+	</div>
+	<p class="pd-desc">
+		Pick a policy on the left to see how this request will be routed.
+	</p>
+}
+
+// approvalFlow renders how a request for policy p will be routed.
+templ approvalFlow(p domain.Policy) {
+	<h2>Approval flow</h2>
+	<div class="pd-tags">
+		if p.Approval.Self {
+			<span class="gl-tag gl-tag-accent">auto-start</span>
+		} else {
+			<span class="gl-tag">needs review</span>
+		}
+	</div>
+	<p class="pd-desc">
+		if p.Approval.Self {
+			This policy is self-approved — access starts immediately after you submit.
+		} else {
+			This request is routed for review before access starts.
+		}
+	</p>
+	<div class="pd-section">
+		<span class="label">Self-approval</span>
+		<span class="value">
+			if p.Approval.Self {
+				Yes
+			} else {
+				No
+			}
+		</span>
+	</div>
+	if !p.Approval.Self {
+		<div class="pd-section">
+			<span class="label">Approvers</span>
+			<span class="value">
+				if approverCount(p) == 1 {
+					1 required
+				} else {
+					{ fmt.Sprintf("%d required", approverCount(p)) }
+				}
+			</span>
+		</div>
+		if len(p.Approval.Groups) > 0 {
+			<div class="pd-section">
+				<span class="label">Groups</span>
+				<span class="value">{ joinStrings(p.Approval.Groups) }</span>
+			</div>
+		}
+		if len(p.Approval.Users) > 0 {
+			<div class="pd-section">
+				<span class="label">Users</span>
+				<span class="value">{ joinStrings(p.Approval.Users) }</span>
+			</div>
+		}
+	}
+}
+
+templ RequestFormError(message string) {
+	@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
+		@alert.Title() {
+			Error
+		}
+		@alert.Description() {
+			{ message }
+		}
+	}
+}

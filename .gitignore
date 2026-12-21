@@ -1,0 +1,16 @@
+bin/
+/glassier
+node_modules
+tmp/
+.fuse*
+.pnpm-store
+.claude/
+.task/
+docs/plans/
+.infisical.json
+.env
+.dist/
+
+# Generated files
+*_templ.go
+assets/css/output.css

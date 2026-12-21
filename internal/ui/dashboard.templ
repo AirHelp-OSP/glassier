@@ -1,0 +1,204 @@
+package ui
+
+import (
+	"encoding/json"
+	"glassier/internal/domain"
+	"glassier/internal/ui/components/icon"
+	"strings"
+)
+
+type DashboardStats struct {
+	PendingRequests int
+	ActiveSessions  int
+	TotalRequests   int
+	DeniedRequests  int
+	Span            string
+}
+
+// AdminSparks holds one series per analytics stat card over the selected range.
+type AdminSparks struct {
+	TotalRequests   []int
+	PendingRequests []int
+	ActiveSessions  []int
+	DeniedRequests  []int
+}
+
+// analyticsSpans are the range options on the analytics page.
+var analyticsSpans = []string{"1d", "7d", "1m", "1y", "all"}
+
+func spanLabel(span string) string {
+	switch span {
+	case "1d":
+		return "24h"
+	case "1m":
+		return "30d"
+	case "all":
+		return "all time"
+	}
+	return span
+}
+
+type ChartData struct {
+	Labels  []string
+	Values  []int
+	Span    string
+	BaseURL string
+}
+
+func (c ChartData) LabelsJSON() string {
+	b, _ := json.Marshal(c.Labels)
+	return string(b)
+}
+
+func (c ChartData) ValuesJSON() string {
+	b, _ := json.Marshal(c.Values)
+	return string(b)
+}
+
+// AdminDashboardData bundles everything the admin analytics page needs.
+type AdminDashboardData struct {
+	Stats          DashboardStats
+	Chart          ChartData
+	RecentRequests []domain.Request
+	Sparks         AdminSparks
+}
+
+templ DashboardStatsPartial(stats DashboardStats) {
+	@AdminDashboardStatsPartialWithSpark(stats, AdminSparks{})
+}
+
+templ AdminDashboardStatsPartialWithSpark(stats DashboardStats, sparks AdminSparks) {
+	<div class="kpi-grid">
+		@kpi("Total requests ("+spanLabel(stats.Span)+")", stats.TotalRequests, icon.Activity(icon.Props{Size: 14}), sparks.TotalRequests)
+		@kpi("Pending review", stats.PendingRequests, icon.Clock(icon.Props{Size: 14}), sparks.PendingRequests)
+		@kpi("Active sessions", stats.ActiveSessions, icon.Zap(icon.Props{Size: 14}), sparks.ActiveSessions)
+		if stats.DeniedRequests > 0 {
+			@kpiWithTrend("Denied ("+spanLabel(stats.Span)+")", stats.DeniedRequests, icon.CircleX(icon.Props{Size: 14}), "up", "vs prior", sparks.DeniedRequests)
+		} else {
+			@kpi("Denied ("+spanLabel(stats.Span)+")", stats.DeniedRequests, icon.CircleX(icon.Props{Size: 14}), sparks.DeniedRequests)
+		}
+	</div>
+}
+
+templ DashboardChartPartial(data ChartData) {
+	<div class="chart-wrap" data-chart-labels={ data.LabelsJSON() } data-chart-values={ data.ValuesJSON() }>
+		<canvas id="requests-chart"></canvas>
+		<script>
+			(function() {
+				function initChart() {
+					var canvas = document.getElementById('requests-chart');
+					if (!canvas) return;
+					var existing = Chart.getChart(canvas);
+					if (existing) existing.destroy();
+
+					var wrapper = canvas.closest('[data-chart-labels]');
+					var labels = JSON.parse(wrapper.getAttribute('data-chart-labels'));
+					var values = JSON.parse(wrapper.getAttribute('data-chart-values'));
+
+					var styles = getComputedStyle(document.documentElement);
+					var accent = styles.getPropertyValue('--accent').trim() || '#1f64d9';
+					var textColor = styles.getPropertyValue('--text-tertiary').trim() || '#888';
+					var gridColor = styles.getPropertyValue('--panel-stroke').trim() || '#eee';
+
+					new Chart(canvas, {
+						type: 'bar',
+						data: {
+							labels: labels,
+							datasets: [{
+								label: 'Requests',
+								data: values,
+								backgroundColor: accent,
+								borderRadius: 4,
+								borderSkipped: false,
+								barPercentage: 0.7,
+							}]
+						},
+						options: {
+							responsive: true,
+							maintainAspectRatio: false,
+							plugins: {
+								legend: { display: false },
+								tooltip: { backgroundColor: 'rgba(0,0,0,0.85)', padding: 8, titleFont: { size: 11 }, bodyFont: { size: 12 } },
+							},
+							scales: {
+								x: {
+									grid: { display: false },
+									ticks: { color: textColor, font: { size: 10.5, family: 'Space Grotesk, monospace' } },
+								},
+								y: {
+									beginAtZero: true,
+									grid: { color: gridColor, drawBorder: false },
+									ticks: {
+										color: textColor,
+										font: { size: 10.5, family: 'Space Grotesk, monospace' },
+										stepSize: 1,
+										precision: 0,
+									},
+								}
+							}
+						}
+					});
+				}
+				requestAnimationFrame(function() {
+					requestAnimationFrame(initChart);
+				});
+			})();
+		</script>
+	</div>
+}
+
+templ adminChartCard(chartData ChartData) {
+	<div class="gl-card flush" style="margin-bottom:16px">
+		<div class="card-head">
+			<div>
+				<h3>Requests activity</h3>
+				<span class="h-sub">All requests, all teams</span>
+			</div>
+			<div class="chart-range">
+				for _, span := range analyticsSpans {
+					<a
+						class={ templ.KV("active", chartData.Span == span) }
+						href={ templ.SafeURL(chartData.BaseURL + "?span=" + span) }
+					>{ strings.ToUpper(span) }</a>
+				}
+			</div>
+		</div>
+		<div id="dashboard-chart">
+			@DashboardChartPartial(chartData)
+		</div>
+	</div>
+}
+
+templ DashboardPage(layout LayoutData, stats DashboardStats, chartData ChartData, recentRequests []domain.Request, statsPartialURL string) {
+	@DashboardPageWithData(layout, AdminDashboardData{
+		Stats:          stats,
+		Chart:          chartData,
+		RecentRequests: recentRequests,
+	}, statsPartialURL)
+}
+
+templ DashboardPageWithData(layout LayoutData, data AdminDashboardData, statsPartialURL string) {
+	@Layout(layout) {
+		<div class="fade-in">
+			<div class="page-head">
+				<div>
+					<h1>Analytics</h1>
+					<p>Volume, approval rates and risk profile across all elevated-access requests.</p>
+				</div>
+			</div>
+
+			<div
+				id="dashboard-stats"
+				hx-get={ statsPartialURL }
+				hx-trigger="every 30s"
+				hx-swap="innerHTML"
+			>
+				@AdminDashboardStatsPartialWithSpark(data.Stats, data.Sparks)
+			</div>
+
+			@adminChartCard(data.Chart)
+
+			@recentRequestsCard("Recent requests", len(data.RecentRequests), "/admin/requests", trim10(data.RecentRequests), true)
+		</div>
+	}
+}
