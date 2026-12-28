@@ -10,7 +10,7 @@ RUN npm install -g pnpm@12.21.0 && \
     pnpm exec tailwindcss -i ./assets/css/input.css -o ./assets/css/output.css
 
 # Go build stage
-FROM golang:1.25 AS builder
+FROM golang:1.27 AS builder
 
 ARG VERSION=dev
 ARG COMMIT=none
